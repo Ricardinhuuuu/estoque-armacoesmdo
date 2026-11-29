@@ -1831,7 +1831,7 @@ async function act(a,i){
   audit("LEITURAS","registro limpo");return}
  if(a==="camCopiar"){camDiagCopiar();return}
  if(a==="camZerar"){
-  CAMDIAG.aparelho="";CAMDIAG.leitor="";CAMDIAG.zoomMax=0;CAMDIAG.digital=0;CAMDIAG.lidas=0;CAMDIAG.falhas=0;CAMDIAG.ultima=0;
+  CAMDIAG.aparelho="";CAMDIAG.leitor="";CAMDIAG.zoomMax=0;CAMDIAG.digital=0;CAMDIAG.lidas=0;CAMDIAG.falhas=0;CAMDIAG.ultima=0;CAMDIAG.rep=0;CAMDIAG.roi="";CAMDIAG.ultCod="";CAMDIAG.ultFmt="";CAMDIAG.naMoldura=null;CAMDIAG.noQuadro=null;
   camDiagSalvar();audit("DIAGNÓSTICO DA CÂMERA","zerado");
   const el=$("camD");if(el)el.textContent=camDiagTexto();return}
  if(a==="invIni"){invIniciar();return}
@@ -2009,6 +2009,10 @@ function camDiagTexto(){
   " · não lidas: "+d.falhas+" · repetições barradas: "+(d.rep||0)+
   " · vídeo: "+((d.vw&&d.vh)?(d.vw+"×"+d.vh):"—")+
   " · visor: "+((d.cw&&d.ch)?(d.cw+"×"+d.ch):"—")+
+  " · área lida (moldura): "+(d.roi||"—")+
+  " · último código lido: "+(d.ultCod?d.ultCod+(d.ultFmt?" ("+d.ultFmt+")":""):"—")+
+  " · códigos na moldura: "+(d.naMoldura!=null?d.naMoldura:"—")+
+  " · códigos no quadro inteiro: "+(d.noQuadro!=null?d.noQuadro:"—")+
   (d.ultima?" · último uso: "+fmt(d.ultima):"");
 }
 /* O iPhone (Safari) entrega o video em retrato e nao deixa pedir paisagem.
@@ -2221,10 +2225,64 @@ function confirmarLeitura(c){
  const agora=Date.now();
  if(c===CONF_LEITURA.c&&agora-CONF_LEITURA.t<800)CONF_LEITURA.n++;else{CONF_LEITURA.c=c;CONF_LEITURA.n=1}
  CONF_LEITURA.t=agora;
- if(CONF_LEITURA.n>=2)dedupe(c)}
+ if(CONF_LEITURA.n>=2)return dedupe(c);
+ return false}
+/* 6.10.2 — leitura SÓ dentro da moldura verde (leitor nativo, Android).
+   Antes o leitor olhava o quadro inteiro (1080x1920) e aceitava qualquer etiqueta, até uma vizinha fora da moldura
+   ou fora da parte visível do visor (o visor mostra só o centro do vídeo). Agora o app recorta do vídeo exatamente o
+   retângulo da moldura (#lz), considerando o modo de encaixe do vídeo (cover/contain) e o zoom digital, e só procura
+   código ali. Se houver mais de um código dentro, vale o mais perto do centro. */
+function roiDoVideo(g){
+ const W=g.W,H=g.H,vw=g.vw,vh=g.vh;
+ if(!(W>0&&H>0&&vw>0&&vh>0&&g.lw>0&&g.lh>0))return null;
+ const s=g.fit==="contain"?Math.min(W/vw,H/vh):Math.max(W/vw,H/vh);
+ const ox=(W-vw*s)/2,oy=(H-vh*s)/2,f=g.zoom>1?g.zoom:1,cx=W/2,cy=H/2;
+ const px=x=>((cx+(x-cx)/f)-ox)/s,py=y=>((cy+(y-cy)/f)-oy)/s;
+ const lim=(a,m)=>Math.max(0,Math.min(m,a));
+ const x0=lim(px(g.lx),vw),x1=lim(px(g.lx+g.lw),vw),y0=lim(py(g.ly),vh),y1=lim(py(g.ly+g.lh),vh);
+ const sx=Math.floor(x0),sy=Math.floor(y0),sw=Math.floor(x1)-sx,sh=Math.floor(y1)-sy;
+ if(sw<40||sh<40)return null;
+ return{sx,sy,sw,sh}}
+function geometriaMoldura(v,box){
+ const W=box.clientWidth,H=box.clientHeight,lz=box.querySelector&&box.querySelector("#lz");
+ let fit="cover",zoom=1;
+ try{fit=getComputedStyle(v).objectFit||"cover"}catch(e){}
+ try{const m=/scale\(([\d.]+)\)/.exec(v.style.transform||"");if(m)zoom=parseFloat(m[1])||1}catch(e){}
+ /* mesmas medidas do CSS (#lz: left/right 4%, top 29%, height 42%) quando a moldura ainda não foi criada */
+ const lx=lz?lz.offsetLeft:W*0.04,ly=lz?lz.offsetTop:H*0.29,lw=lz?lz.offsetWidth:W*0.92,lh=lz?lz.offsetHeight:H*0.42;
+ return{W,H,vw:v.videoWidth,vh:v.videoHeight,fit,zoom,lx,ly,lw,lh}}
+/* entre os códigos achados dentro do recorte, escolhe o mais perto do centro; descarta os de centro fora do recorte */
+function escolherCentral(lista,cw,ch){
+ let melhor=null,bd=Infinity,dentro=0;
+ for(const it of (lista||[])){
+  let x=cw/2,y=ch/2;
+  const b=it&&it.boundingBox,c=it&&it.cornerPoints;
+  if(b&&isFinite(b.x)&&isFinite(b.width)){x=b.x+b.width/2;y=b.y+b.height/2}
+  else if(c&&c.length){x=c.reduce((a,p)=>a+p.x,0)/c.length;y=c.reduce((a,p)=>a+p.y,0)/c.length}
+  if(x<0||x>cw||y<0||y>ch)continue;
+  dentro++;
+  const d=(x-cw/2)*(x-cw/2)+(y-ch/2)*(y-ch/2);
+  if(d<bd){bd=d;melhor=it}
+ }
+ return melhor?{item:melhor,dentro}:null}
+/* copia o recorte da moldura para um canvas reaproveitado e devolve o que o leitor deve olhar */
+function recorteMoldura(v,box,cv){
+ const r=roiDoVideo(geometriaMoldura(v,box));
+ if(!r)return null;
+ if(cv.width!==r.sw)cv.width=r.sw;
+ if(cv.height!==r.sh)cv.height=r.sh;
+ const cx=cv.getContext("2d");if(!cx)return null;
+ cx.drawImage(v,r.sx,r.sy,r.sw,r.sh,0,0,r.sw,r.sh);
+ CAMDIAG.roi=r.sw+"×"+r.sh;
+ return{src:cv,w:r.sw,h:r.sh}}
+/* depois de uma leitura aceita, conta quantos códigos havia no quadro inteiro (só para o diagnóstico) */
+let CONTANDO=false;
+function contarNoQuadro(det,v){
+ if(CONTANDO)return;CONTANDO=true;
+ det.detect(v).then(r=>{CAMDIAG.noQuadro=(r||[]).length;camDiagSalvar()}).catch(()=>{}).then(()=>{CONTANDO=false})}
 async function startNative(box,f){
  const fb=f.filter(x=>FMT_BIPAR.includes(x));CONF_LEITURA.c="";CONF_LEITURA.n=0;
- const det=new BarcodeDetector({formats:fb.length?fb:f});let stream=null;
+ const det=new BarcodeDetector({formats:fb.length?fb:f});let stream=null;const cvRoi=document.createElement("canvas");
  /* 6.10.0 — tenta 1080p a 30 quadros (mais pixels nas barras finas da etiqueta); se o aparelho recusar, volta para 720p e por fim para qualquer câmera */
  const pedidos=[{facingMode:{ideal:"environment"},width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:30}},{facingMode:{ideal:"environment"},width:{ideal:1280},height:{ideal:720}}];
  for(const vd of pedidos){
@@ -2238,7 +2296,13 @@ async function startNative(box,f){
  const z=await aplicarZoom(stream,box);
  let on=true,rodando=false;
  try{const t0=stream.getVideoTracks()[0];t0&&t0.addEventListener&&t0.addEventListener("ended",()=>{if(on)camInterrompida()})}catch(e){}
- (async()=>{while(on){try{if(v.readyState>=2&&!rodando){rodando=true;det.detect(v).then(r=>{if(r&&r.length){ultimaConf=typeof r[0].confidence==="number"?r[0].confidence:null;confirmarLeitura(String(r[0].rawValue))}}).catch(()=>{}).then(()=>{rodando=false});
+ (async()=>{while(on){try{if(v.readyState>=2&&!rodando){const alvo=recorteMoldura(v,box,cvRoi);   /* 6.10.2: só o que está dentro da moldura */
+   if(!alvo){rodando=false;await new Promise(r=>setTimeout(r,40));continue}
+   rodando=true;det.detect(alvo.src).then(r=>{const e=r&&r.length?escolherCentral(r,alvo.w,alvo.h):null;
+    if(e){const it=e.item,cod=String(it.rawValue);
+     ultimaConf=typeof it.confidence==="number"?it.confidence:null;
+     CAMDIAG.ultCod=cod;CAMDIAG.ultFmt=String(it.format||"");CAMDIAG.naMoldura=e.dentro;
+     if(confirmarLeitura(cod))contarNoQuadro(det,v)}}).catch(()=>{}).then(()=>{rodando=false});
    if(Date.now()-(ULTQUADRO?ULTQUADRO.quando:0)>1500)guardarQuadro(v)}}catch(e){}await new Promise(r=>setTimeout(r,40))}})();
  const mover=async(alvo)=>{
   const t=stream.getVideoTracks()[0],c=t&&t.getCapabilities&&t.getCapabilities();
@@ -2456,7 +2520,7 @@ if(window.MDO_RESET_FEITO){const m=$("lgCadMsg");if(m)m.textContent="Reset concl
 /* ETAPA 5 — alertas avaliados na abertura; sem repetir o mesmo aviso no mesmo dia */
 try{if(typeof alertas==="function"&&cur)alertas()}catch(e){}
 try{syncStatus()}catch(e){}
-</script><div id="mdoVer" style="text-align:center;font-size:11px;color:var(--mu);padding:10px 0 4px">MDO Estoque · versão 6.10.1 · 2026-11</div>
+</script><div id="mdoVer" style="text-align:center;font-size:11px;color:var(--mu);padding:10px 0 4px">MDO Estoque · versão 6.10.2 · 2026-11</div>
 <script>
   // Conecta o sinal em tempo real do Firebase com a sincronização do Estoque MDO
   window.addEventListener("mdo:sincronizar", () => {
