@@ -533,7 +533,25 @@ function enfileirar(m){
  if(FILA.some(x=>x.id===m.id))return true;
  FILA.push(Object.assign({},m,{aparelho:m.aparelho||aparelhoId()}));
  const ok=sF();syncStatus();
+ agendarEnvio();
  return ok;   /* A5: informa se a fila foi mesmo gravada */
+}
+/* 6.9.8 — envia logo depois de bipar (em vez de esperar o relógio de 30 s).
+   Espera ~1,2 s para juntar bipagens seguidas num só envio; os mesmos ids impedem duplicidade.
+   Se já houver um envio em andamento, espera ele terminar e envia o que ficou na fila.
+   O relógio de 30 s continua como rede de segurança (sem rede, o que foi bipado fica guardado e é reenviado). */
+var ENVIO_T=null;
+function agendarEnvio(){
+ try{
+  if(ENVIO_T||!syncAtivo())return;
+  ENVIO_T=setTimeout(()=>{
+   ENVIO_T=null;
+   try{
+    if(!syncAtivo()||!FILA.length)return;
+    Promise.resolve(typeof SYNC_EM!=="undefined"?SYNC_EM:null).catch(()=>{}).then(()=>{if(syncAtivo()&&FILA.length)return sincronizar({silencioso:true})}).catch(()=>{});
+   }catch(e){}
+  },1200);
+ }catch(e){}
 }
 /* remove da fila só o que o servidor confirmou */
 function confirmar(ids){
@@ -2391,7 +2409,7 @@ if(window.MDO_RESET_FEITO){const m=$("lgCadMsg");if(m)m.textContent="Reset concl
 /* ETAPA 5 — alertas avaliados na abertura; sem repetir o mesmo aviso no mesmo dia */
 try{if(typeof alertas==="function"&&cur)alertas()}catch(e){}
 try{syncStatus()}catch(e){}
-</script><div id="mdoVer" style="text-align:center;font-size:11px;color:var(--mu);padding:10px 0 4px">MDO Estoque · versão 6.9.7 · 2026-11</div>
+</script><div id="mdoVer" style="text-align:center;font-size:11px;color:var(--mu);padding:10px 0 4px">MDO Estoque · versão 6.9.8 · 2026-11</div>
 <script>
   // Conecta o sinal em tempo real do Firebase com a sincronização do Estoque MDO
   window.addEventListener("mdo:sincronizar", () => {
