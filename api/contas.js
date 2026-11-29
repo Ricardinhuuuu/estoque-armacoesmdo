@@ -2,6 +2,7 @@
  * Contas — POST /api/contas
  *
  * Ações (campo "acao" no corpo):
+ *   situacao        {}                                → diz só se ainda não existe nenhum usuário (primeiro acesso)
  *   entrar          { login, senha }                  → valida no servidor, conta tentativas e bloqueia
  *   trocarSenha     { login, senhaAtual, novaSenha }  → troca obrigatória da senha provisória
  *   criar           { login, nome, papel, senha }     → administrador cria operador
@@ -10,6 +11,8 @@
  *   desativar       { login } / reativar { login }    → administrador
  *   senhaProvisoria { login }                         → administrador define senha provisória
  *   sair            {}                                → encerra a sessão
+ *
+ * O autocadastro ("cadastrar") está DESLIGADO: só o administrador cria operadores.
  *
  * Ação de administrador exige o cabeçalho X-MDO-Sessao com um token válido de administrador
  * ativo. Quem decide papel, bloqueio e senha é o servidor — nunca o aplicativo.
@@ -145,6 +148,12 @@ module.exports = async function handler(req, res) {
     await garantirTabelas(db);
     const acao = String(corpo.acao);
 
+    /* ---------- situacao: o app pergunta se o servidor ainda está vazio (primeiro acesso) ---------- */
+    if (acao === "situacao") {
+      res.status(200).json({ ok: true, vazio: (await contarUsuarios(db)) === 0 });
+      return;
+    }
+
     /* ---------- entrar ---------- */
     if (acao === "entrar") {
       const login = C.normLogin(corpo.login);
@@ -183,26 +192,9 @@ module.exports = async function handler(req, res) {
       return;
     }
 
-    /* ---------- cadastrar (autocadastro na tela de início, sem e-mail) ---------- */
-   /* ---------- cadastrar bloqueado: apenas o administrador cria contas ---------- */
+    /* ---------- cadastrar: autocadastro DESLIGADO — só o administrador cria operadores (ação "criar") ---------- */
     if (acao === "cadastrar") {
-      res.status(403).json({ ok: false, erro: "Autocadastro desativado. Peça ao administrador para criar seu acesso." });
-      return;
-    }
-      const login = C.normLogin(corpo.login);
-      const nome = String(corpo.nome || "").trim();
-      const senha = String(corpo.senha || "");
-      if (!C.nomeOK(nome)) { res.status(400).json({ ok: false, erro: "Digite nome e sobrenome" }); return; }
-      if (!C.loginOK(login)) { res.status(400).json({ ok: false, erro: "Escolha um login sem espaços, de 3 a 40 caracteres." }); return; }
-      if (!C.senhaForte(senha)) { res.status(400).json({ ok: false, erro: "A senha precisa ter pelo menos 6 caracteres." }); return; }
-      if (await buscarUsuario(db, login)) { res.status(409).json({ ok: false, erro: "Este login já está em uso. Escolha outro." }); return; }
-      const h = C.criarHashSenha(senha);
-      /* o autocadastro cria sempre operador, nunca administrador */
-      const u = { l: login, n: nome, r: "operador", hash: h.hash, sal: h.sal, iteracoes: h.iteracoes, t: 0, st: "ativo", temp: false, ts: agora };
-      await salvarUsuario(db, u);
-      const tk = await abrirSessao(db, login);
-      res.status(200).json({ ok: true, sessao: tk, usuario: C.usuarioPublico(u), criado: true,
-        aviso: "Novo operador cadastrado: " + nome + " (" + login + ")" });
+      res.status(403).json({ ok: false, erro: "Cadastro direto desativado. Peça ao administrador para criar o seu acesso." });
       return;
     }
 
@@ -228,10 +220,6 @@ module.exports = async function handler(req, res) {
     if (acao === "sair") {
       if (token) await db.query("delete from mdo_sessoes where token_hash = $1", [C.hashToken(token)]);
       res.status(200).json({ ok: true });
-      return;
-    }
-   if (quem && quem.temp) {
-      res.status(403).json({ ok: false, erro: "Troca de senha obrigatória antes de usar o sistema.", trocaObrigatoria: true });
       return;
     }
     if (!exigirAdmin(quem)) { res.status(403).json({ ok: false, erro: "Só o administrador pode fazer isso." }); return; }
