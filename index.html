@@ -134,6 +134,7 @@ nav{grid-template-columns:repeat(auto-fit,minmax(0,1fr))}.seg{grid-template-colu
 <div id="lg"><div class="card"><h2 style="margin:0 0 4px">📦 Estoque MDO</h2><div class="mu" id="lgT"></div>
 <input class="in" id="lgN" placeholder="Seu nome completo" autocomplete="name"><input class="in" id="lgL" placeholder="Login" autocapitalize="none" autocomplete="username"><input class="in" id="lgP" type="password" placeholder="Senha" autocomplete="current-password">
 <div id="lgE"></div><div class="row" style="margin-top:8px"><button class="btn" id="lgB" style="flex:1"></button><button class="btn ghost" id="lgS" type="button" style="width:auto;display:none" aria-label="Mostrar ou ocultar a senha">👁</button></div>
+</div></div>
 <header><h1>📦 Estoque Armações MDO</h1><small>Bipagem automática pela câmera</small>
 <div class="op"><span id="who" style="flex:1"></span><button class="btn ghost" id="out" style="width:auto;padding:8px 14px">Sair</button></div></header>
 <div id="toast" role="status" aria-live="polite"></div>
@@ -289,14 +290,14 @@ function audit(acao,alvo,extra){
 /* ===== Login / perfis ===== */
 function showLogin(){
  modoCad=false;
- const f=!U.length;$("#lg").style.setProperty("display","flex","important");$("#lgT").textContent=f?"Primeiro acesso: crie o administrador":"Entre com seu login e senha";
+ const f=!U.length;$("lg").style.setProperty("display","flex","important");$("lgT").textContent=f?"Primeiro acesso: crie o administrador":"Entre com seu login e senha";
  $("lgN").style.display=f?"block":"none";$("lgS").style.display=f?"none":"block";$("lgB").textContent=f?"Criar e entrar":"Entrar";$("lgE").textContent="";
  const u=f?null:U.find(x=>x.l===String($("lgL").value).trim().toLowerCase());
  $("lgB").disabled=!!(u&&u.st==="bloq"&&u.r!=="admin");
  $("lgB").textContent=u&&u.st==="bloq"&&u.r!=="admin"?"Acesso bloqueado":(f?"Criar e entrar":"Entrar")}
 function enter(l){
  cur=U.find(x=>x.l===l);if(!cur||cur.st==="pend"||cur.st==="desat"||cur.st==="bloq"){cur=null;return showLogin()}
- sv(K.s,1);$("#lg").style.setProperty("display","none","important");document.body.style.overflow="";document.documentElement.style.overflow="";$("#lgP").value="";
+ sv(K.s,1);$("lg").style.setProperty("display","none","important");document.body.style.overflow="";document.documentElement.style.overflow="";$("lgP").value="";
  $("who").textContent="👤 "+cur.n+(isA()?" · Administrador":" · Operador");$("tAdm").style.display=isA()?"":"none";
  const d=new Date().toISOString().slice(0,10),antes=ls(K.abd,"");
  if(isA()&&ls(K.ab,true)){if(antes!==d){sP("abd",d);backup()}}
@@ -341,7 +342,7 @@ function nomeOK(n){
 }
 function modoCadastro(ligar){
  modoCad=!!ligar;
- const t=$("lgT"),b=$("lgB"),n=$("lgN"),l=$("lgL"),c=$("lgCad"),m=$("lgCadMsg");
+ const t=$("lgT"),b=$("lgB"),n=$("lgN"),l=$("lgL"),c=$("lgCad")||{},m=$("lgCadMsg")||{};
  $("lgE").textContent="";
  n.style.display=modoCad?"":"none";
  l.disabled=false;l.value="";$("lgP").value="";$("lgP").type="password";
@@ -2356,7 +2357,7 @@ document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>tab(b.dataset.t
 if(window.MDO_RESET_FEITO){const m=$("lgCadMsg");if(m)m.textContent="Reset concluído neste aparelho: crie o novo administrador (nome, login e senha)."}
 /* ETAPA 5 — alertas avaliados na abertura; sem repetir o mesmo aviso no mesmo dia */
 try{if(typeof alertas==="function"&&cur)alertas()}catch(e){}
-</script><div id="mdoVer" style="text-align:center;font-size:11px;color:var(--mu);padding:10px 0 4px">MDO Estoque · versão 6.9.2 · 2026-11</div>
+</script><div id="mdoVer" style="text-align:center;font-size:11px;color:var(--mu);padding:10px 0 4px">MDO Estoque · versão 6.9.3 · 2026-11</div>
 <script>
   // Conecta o sinal em tempo real do Firebase com a sincronização do Estoque MDO
   window.addEventListener("mdo:sincronizar", () => {
