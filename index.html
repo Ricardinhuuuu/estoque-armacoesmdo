@@ -556,7 +556,7 @@ function agendarEnvio(){
     if(!syncAtivo()||!FILA.length)return;
     Promise.resolve(typeof SYNC_EM!=="undefined"?SYNC_EM:null).catch(()=>{}).then(()=>{if(syncAtivo()&&FILA.length)return sincronizar({silencioso:true})}).catch(()=>{});
    }catch(e){}
-  },1200);
+  },300);   /* 6.10.5: era 1200 ms; 300 ms ainda junta bipagens seguidas num só envio */
  }catch(e){}
 }
 /* remove da fila só o que o servidor confirmou */
@@ -610,9 +610,13 @@ async function receberNovidades(){
 /* sincronização completa: envia pendentes e depois busca novidades */
 /* ATUALIZAÇÃO 03: só um envio por vez (timer, "online" e botão não disparam o mesmo lote ao mesmo tempo) */
 let SYNC_EM=null;
+/* 6.10.5 — se chega um pedido (sinal do Firebase, bipagem) com um envio em andamento, ele não se perde: roda mais uma vez, logo que o atual termina.
+   Antes o pedido reaproveitava o envio em andamento, que podia já ter passado da etapa de receber, e a novidade só vinha no relógio de 30 s. */
+let SYNC_REP=false;
 function sincronizar(opts){
- if(SYNC_EM)return SYNC_EM;
- SYNC_EM=sincronizarUma(opts).finally(()=>{SYNC_EM=null});
+ if(SYNC_EM){SYNC_REP=true;return SYNC_EM}
+ SYNC_EM=sincronizarUma(opts).finally(()=>{SYNC_EM=null;
+  if(SYNC_REP){SYNC_REP=false;if(syncAtivo()&&!SYNC.ultimoErro)setTimeout(()=>{sincronizar({silencioso:true})},0)}});
  return SYNC_EM}
 /* tempo limite: servidor lento não deixa o envio preso para sempre; o lote continua na fila e o reenvio usa os MESMOS ids */
 function fetchT(url,opts,ms){
@@ -642,7 +646,7 @@ async function sincronizarUma(opts){
   }
   const novos=await receberNovidades();
   SYNC.ultimoOk=Date.now();SYNC.ultimoErro="";sS();
-  if(!opts||!opts.silencioso)draw();
+  if(!opts||!opts.silencioso||(novos&&!document.hidden))draw();   /* 6.10.5: chegou dado novo → atualiza a tela mesmo no modo silencioso */
   syncStatus();
   return{ok:true,confirmados,recusados,novos};
  }catch(e){
@@ -2015,6 +2019,7 @@ function camDiagTexto(){
   " · análise por quadro: "+(d.msQuadro?d.msQuadro+" ms":"—")+" · quadros analisados: "+(d.quadros!=null?d.quadros:"—")+
   " · quadros com código: "+(d.detec!=null?d.detec:"—")+
   " · 1ª detecção após: "+(d.msPrimeira!=null?d.msPrimeira+" ms":"—")+" · 1ª leitura aceita após: "+(d.msAceita!=null?d.msAceita+" ms":"—")+
+  " · erro do leitor: "+(d.erroLeitor||"nenhum")+" · modo de leitura: "+(d.modo||"só moldura")+(d.fallback?" · trocou de leitor: "+d.fallback:"")+
   " · último código lido: "+(d.ultCod?d.ultCod+(d.ultFmt?" ("+d.ultFmt+")":""):"—")+
   " · códigos na moldura: "+(d.naMoldura!=null?d.naMoldura:"—")+
   " · códigos no quadro inteiro: "+(d.noQuadro!=null?d.noQuadro:"—")+
@@ -2099,7 +2104,7 @@ const dedupe=t=>{
 /* ETAPA 1.5 — Zoom padrão ao abrir a câmera (decisão do usuário: 2,0x; antes 3,4x).
    Ordem: zoom da câmera (quando o aparelho expõe) → ampliação digital da região central.
    O que não for possível fica explicado em #camMsg, sem criar controle novo na tela. */
-const ZOOM_NATIVO=3.4;   /* 6.10.4: zoom com que o leitor nativo (Android) abre; o iPhone/biblioteca continua em ZOOM */
+const ZOOM_NATIVO=2.0;   /* 6.10.5: volta ao 2,0x aprovado (era 3,4x); o iPhone/biblioteca continua em ZOOM */
 const ZOOM=2.0;                 /* ETAPA 3 (Bipar): zoom padrão — a câmera SEMPRE abre tentando 2x */
 let ZOOMATUAL=ZOOM;   /* zoom em uso; a barra pode mudar durante o uso, mas cada abertura da câmera volta a 2x */
 function zoomAviso(msg){const m=$("camMsg");if(m)m.dataset.zoom=msg||""}
@@ -2283,14 +2288,46 @@ function recorteMoldura(v,box,cv){
  const cx=cv.getContext("2d");if(!cx)return null;
  cx.drawImage(v,r.sx,r.sy,r.sw,r.sh,0,0,r.sw,r.sh);
  CAMDIAG.roi=r.sw+"×"+r.sh;
- return{src:cv,w:r.sw,h:r.sh}}
+ return{src:cv,w:r.sw,h:r.sh,sx:r.sx,sy:r.sy}}
 /* depois de uma leitura aceita, conta quantos códigos havia no quadro inteiro (só para o diagnóstico) */
 let CONTANDO=false;
 function contarNoQuadro(det,v){
  if(CONTANDO)return;CONTANDO=true;
  det.detect(v).then(r=>{CAMDIAG.noQuadro=(r||[]).length;camDiagSalvar()}).catch(()=>{}).then(()=>{CONTANDO=false})}
-async function startNative(box,f){
+/* 6.10.5 — no modo "quadro inteiro": fica só com os códigos cujo centro está dentro da moldura e converte para coordenadas do recorte */
+function emMoldura(lista,a){
+ const o=[];
+ for(const it of (lista||[])){
+  const b=it&&it.boundingBox,c=it&&it.cornerPoints;let x=null,y=null;
+  if(b&&isFinite(b.x)&&isFinite(b.width)){x=b.x+b.width/2;y=b.y+b.height/2}
+  else if(c&&c.length){x=c.reduce((q,p)=>q+p.x,0)/c.length;y=c.reduce((q,p)=>q+p.y,0)/c.length}
+  if(x==null||x<a.sx||x>a.sx+a.w||y<a.sy||y>a.sy+a.h)continue;
+  o.push({rawValue:it.rawValue,format:it.format,confidence:it.confidence,boundingBox:{x:x-a.sx,y:y-a.sy,width:0,height:0}});
+ }
+ return o}
+/* 6.10.5 — troca o leitor do aparelho pela biblioteca (ZXing puro, sem o detector do navegador) sem o operador precisar fazer nada */
+let TROCANDO=false;
+async function trocarParaBiblioteca(box,motivo){
+ if(TROCANDO||!sc||sc.mdoLeitor!=="nativo")return;TROCANDO=true;
+ const msg=$("camMsg");
+ try{
+  if(msg)msg.textContent="Trocando de leitor ("+motivo+")…";
+  try{await sc.stop()}catch(e){}
+  try{sc.clear()}catch(e){}
+  sc=null;box.innerHTML="";ZOOMATUAL=ZOOM;
+  try{await loadLib("qr")}catch(e){throw{name:"LibFail"}}
+  sc=await startLib(box,true);
+  addLaser(box);zoomBarra(true);torchBotao();
+  CAMDIAG.leitor="biblioteca (trocou: "+motivo+")";camDiagSalvar();
+  if(msg)msg.textContent="✅ Leitor alternativo ativo. Deixe o código dentro da faixa verde, a uns 10–15 cm."+(msg.dataset.zoom?" "+msg.dataset.zoom:"");
+ }catch(e){
+  try{await camOff()}catch(x){}
+  if(msg)msg.textContent=(e&&e.name==="LibFail")?"Não consegui carregar o leitor alternativo (internet fraca ou bloqueada). Toque em 'Ligar câmera' de novo, use a foto ou digite abaixo.":camErr(e);
+ }
+ TROCANDO=false}
+async function startNative(box,f,onFalha){
  ZOOMATUAL=ZOOM_NATIVO;   /* 6.10.4 */
+ let nErr=0,roiTotal=false,trocou=false;CAMDIAG.erroLeitor="";CAMDIAG.modo="";CAMDIAG.fallback="";
  const fb=f.filter(x=>FMT_BIPAR.includes(x));CONF_LEITURA.c="";CONF_LEITURA.n=0;
  const det=new BarcodeDetector({formats:fb.length?fb:f});let stream=null;const cvRoi=document.createElement("canvas");
  const agoraMs=()=>(window.performance&&performance.now)?performance.now():Date.now();
@@ -2312,14 +2349,22 @@ async function startNative(box,f){
  try{const t0=stream.getVideoTracks()[0];t0&&t0.addEventListener&&t0.addEventListener("ended",()=>{if(on)camInterrompida()})}catch(e){}
  (async()=>{while(on){try{if(v.readyState>=2&&!rodando){const alvo=recorteMoldura(v,box,cvRoi);   /* 6.10.2: só o que está dentro da moldura */
    if(!alvo){rodando=false;await new Promise(r=>setTimeout(r,40));continue}
-   rodando=true;const tq=agoraMs();det.detect(alvo.src).then(r=>{const dq=agoraMs()-tq;
+   rodando=true;const tq=agoraMs();det.detect(roiTotal?v:alvo.src).then(r0=>{const dq=agoraMs()-tq;const r=roiTotal?emMoldura(r0,alvo):r0;
     CAMDIAG.msQuadro=CAMDIAG.msQuadro?Math.round(CAMDIAG.msQuadro*0.8+dq*0.2):Math.round(dq);CAMDIAG.quadros=(CAMDIAG.quadros||0)+1;
     const e=r&&r.length?escolherCentral(r,alvo.w,alvo.h):null;
     if(e){const it=e.item,cod=String(it.rawValue);
      CAMDIAG.detec=(CAMDIAG.detec||0)+1;if(CAMDIAG.msPrimeira==null)CAMDIAG.msPrimeira=Math.round(agoraMs()-tIni);
      ultimaConf=typeof it.confidence==="number"?it.confidence:null;
      CAMDIAG.ultCod=cod;CAMDIAG.ultFmt=String(it.format||"");CAMDIAG.naMoldura=e.dentro;
-     if(confirmarLeitura(cod)){if(CAMDIAG.msAceita==null)CAMDIAG.msAceita=Math.round(agoraMs()-tIni);contarNoQuadro(det,v)}}}).catch(()=>{}).then(()=>{rodando=false});}}catch(e){}await new Promise(r=>setTimeout(r,40))}})();
+     if(confirmarLeitura(cod)){if(CAMDIAG.msAceita==null)CAMDIAG.msAceita=Math.round(agoraMs()-tIni);contarNoQuadro(det,v)}}}).catch(er=>{nErr++;CAMDIAG.erroLeitor=String((er&&(er.name||er.message))||er||"erro").slice(0,80)}).then(()=>{rodando=false});}}catch(e){}await new Promise(r=>setTimeout(r,40))}})();
+ /* 6.10.5 — vigia: antes, erro do leitor do aparelho era engolido em silêncio e a câmera ficava ligada sem nunca ler.
+    (1) 3 s sem nenhum quadro analisado e 3+ erros → troca para a biblioteca; (2) 6 s com quadros mas sem nenhum código → lê o quadro inteiro
+    (só vale código cujo centro está dentro da moldura, como na 6.10.2); (3) 20 s sem nenhum código → troca para a biblioteca. Troca uma vez por abertura. */
+ const falhar=(m)=>{if(trocou)return;trocou=true;CAMDIAG.fallback=m;camDiagSalvar();if(onFalha)onFalha(m)};
+ const tmrVig=setInterval(()=>{if(!on||trocou)return;const t=(agoraMs()-tIni)/1000;
+  if(t>=3&&!(CAMDIAG.quadros>0)&&nErr>=3)falhar("o leitor do aparelho não respondeu");
+  else if(t>=6&&!roiTotal&&CAMDIAG.quadros>0&&!(CAMDIAG.detec>0)){roiTotal=true;CAMDIAG.modo="quadro inteiro (moldura só filtra)";camDiagSalvar()}
+  else if(t>=20&&!(CAMDIAG.detec>0))falhar("nenhum código lido em 20 s")},1000);
  const mover=async(alvo)=>{
   const t=stream.getVideoTracks()[0],c=t&&t.getCapabilities&&t.getCapabilities();
   let nat=1;
@@ -2329,10 +2374,10 @@ async function startNative(box,f){
   v.style.transformOrigin="50% 50%";v.style.transform=falta>1.01?("scale("+falta+")"):"";
   return{nativo:nat,falta};
  };
- return{stop:async()=>{on=false;clearInterval(tmrDiag);camDiagSalvar();stream.getTracks().forEach(t=>t.stop())},clear:()=>{box.innerHTML=""},zoom:z,mdoLeitor:"nativo",mdoZoom:z,mdoZoomMover:mover}}
+ return{stop:async()=>{on=false;clearInterval(tmrDiag);clearInterval(tmrVig);camDiagSalvar();stream.getTracks().forEach(t=>t.stop())},clear:()=>{box.innerHTML=""},zoom:z,mdoLeitor:"nativo",mdoZoom:z,mdoZoomMover:mover}}
 /* Motor 2 (iPhone/Safari e demais): biblioteca html5-qrcode */
-async function startLib(box){
- const F=Html5QrcodeSupportedFormats,o={verbose:false,formatsToSupport:[F.CODE_128,F.EAN_13,F.QR_CODE],experimentalFeatures:{useBarCodeDetectorIfSupported:true}};
+async function startLib(box,semDetectorNavegador){
+ const F=Html5QrcodeSupportedFormats,o={verbose:false,formatsToSupport:[F.CODE_128,F.EAN_13,F.QR_CODE],experimentalFeatures:{useBarCodeDetectorIfSupported:!semDetectorNavegador}};
  const cfg={fps:30,disableFlip:true,qrbox:(w,h)=>({width:Math.floor(w*.92),height:Math.floor(h*.42)})};
  let q=new Html5Qrcode("cam",o);
  try{await q.start({facingMode:"environment"},{...cfg,videoConstraints:{facingMode:"environment",width:{ideal:1280},height:{ideal:720}}},dedupe,()=>{})}
@@ -2374,7 +2419,7 @@ $("camBtn").onclick=async()=>{initAudio();LEIT.origem="câmera (Bipar)";const bo
  box.style.display="block";msg.textContent="Iniciando câmera…";$("camBtn").disabled=true;
  try{
   const nf=await nativeOK();
-  if(nf){try{sc=await startNative(box,nf)}catch(e){box.innerHTML="";if(e&&(e.name==="NotAllowedError"||e.name==="NotReadableError"))throw e;sc=null}}
+  if(nf){try{sc=await startNative(box,nf,(m)=>trocarParaBiblioteca(box,m))}catch(e){box.innerHTML="";if(e&&(e.name==="NotAllowedError"||e.name==="NotReadableError"))throw e;sc=null}}
   if(!sc){
    ZOOMATUAL=ZOOM;   /* 6.10.4: caiu para a biblioteca: volta ao zoom dela */
    msg.textContent="Carregando leitor…";
@@ -2539,12 +2584,12 @@ if(window.MDO_RESET_FEITO){const m=$("lgCadMsg");if(m)m.textContent="Reset concl
 /* ETAPA 5 — alertas avaliados na abertura; sem repetir o mesmo aviso no mesmo dia */
 try{if(typeof alertas==="function"&&cur)alertas()}catch(e){}
 try{syncStatus()}catch(e){}
-</script><div id="mdoVer" style="text-align:center;font-size:11px;color:var(--mu);padding:10px 0 4px">MDO Estoque · versão 6.10.4 · 2026-11</div>
+</script><div id="mdoVer" style="text-align:center;font-size:11px;color:var(--mu);padding:10px 0 4px">MDO Estoque · versão 6.10.5 · 2026-11</div>
 <script>
   // Conecta o sinal em tempo real do Firebase com a sincronização do Estoque MDO
   window.addEventListener("mdo:sincronizar", () => {
     if (typeof syncAtivo === "function" && syncAtivo() && typeof sincronizar === "function") {
-      sincronizar({ silencioso: false });
+      sincronizar({ silencioso: true });   // 6.10.5: não redesenha a tela sem necessidade; se chegar dado novo, ela atualiza
     }
   });
 </script>
