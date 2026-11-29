@@ -135,7 +135,7 @@ nav{grid-template-columns:repeat(auto-fit,minmax(0,1fr))}.seg{grid-template-colu
 <input class="in" id="lgN" placeholder="Seu nome completo" autocomplete="name"><input class="in" id="lgL" placeholder="Login" autocapitalize="none" autocomplete="username"><input class="in" id="lgP" type="password" placeholder="Senha" autocomplete="current-password">
 <div id="lgE"></div><div class="row" style="margin-top:8px"><button class="btn" id="lgB" style="flex:1"></button><button class="btn ghost" id="lgS" type="button" style="width:auto;display:none" aria-label="Mostrar ou ocultar a senha">👁</button></div>
 </div></div>
-<header><h1>📦 Estoque Armações MDO</h1><small>Bipagem automática pela câmera</small>
+<header><h1>📦 Estoque Armações MDO</h1><small id="syS">Bipagem automática pela câmera</small>
 <div class="op"><span id="who" style="flex:1"></span><button class="btn ghost" id="out" style="width:auto;padding:8px 14px">Sair</button></div></header>
 <div id="toast" role="status" aria-live="polite"></div>
 <main>
@@ -242,6 +242,7 @@ let FILA=lsOK("fila",[]);
 let SYNC=lsOK("sync",{url:"",token:"",desde:0,ultimoOk:0,ultimoErro:""});
 /* ETAPA 4 — sessão validada no servidor: o token fica no aparelho, o papel vem do servidor */
 let SESS=ls(K.sess,null)||{token:"",l:"",exp:0};
+let SRV_VAZIO=null;   /* null = ainda não perguntou ao servidor se existe algum usuário */
 
 const reidx=()=>{idx={};PP.forEach((p,i)=>idx[p[0]]=i)};reidx();
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -290,11 +291,12 @@ function audit(acao,alvo,extra){
 /* ===== Login / perfis ===== */
 function showLogin(){
  modoCad=false;
- const f=!U.length;$("lg").style.setProperty("display","flex","important");$("lgT").textContent=f?"Primeiro acesso: crie o administrador":"Entre com seu login e senha";
+ const f=contasAtivas()?!!SRV_VAZIO:!U.length;$("lg").style.setProperty("display","flex","important");$("lgT").textContent=f?"Primeiro acesso: crie o administrador":"Entre com seu login e senha";
  $("lgN").style.display=f?"block":"none";$("lgS").style.display=f?"none":"block";$("lgB").textContent=f?"Criar e entrar":"Entrar";$("lgE").textContent="";
  const u=f?null:U.find(x=>x.l===String($("lgL").value).trim().toLowerCase());
  $("lgB").disabled=!!(u&&u.st==="bloq"&&u.r!=="admin");
- $("lgB").textContent=u&&u.st==="bloq"&&u.r!=="admin"?"Acesso bloqueado":(f?"Criar e entrar":"Entrar")}
+ $("lgB").textContent=u&&u.st==="bloq"&&u.r!=="admin"?"Acesso bloqueado":(f?"Criar e entrar":"Entrar");
+ if(contasAtivas()&&SRV_VAZIO===null)checarServidorVazio()}
 function enter(l){
  cur=U.find(x=>x.l===l);if(!cur||cur.st==="pend"||cur.st==="desat"||cur.st==="bloq"){cur=null;return showLogin()}
  sv(K.s,1);$("lg").style.setProperty("display","none","important");document.body.style.overflow="";document.documentElement.style.overflow="";$("lgP").value="";
@@ -302,7 +304,7 @@ function enter(l){
  const d=new Date().toISOString().slice(0,10),antes=ls(K.abd,"");
  if(isA()&&ls(K.ab,true)){if(antes!==d){sP("abd",d);backup()}}
  else if(isA()&&antes!==d)sP("abd",d);
- tab(0)}
+ tab(0);setTimeout(()=>{try{if(typeof syncAuto==="function")syncAuto()}catch(e){}},400)}
 /* Bloqueio após 3 tentativas (o estado fica gravado em mdo_u; a Etapa 4 leva essa validação para a API da Vercel) */
 function falhaTentativa(u){
  u.t=(u.t||0)+1;
@@ -478,28 +480,47 @@ function aparelhoId(){
  if(!a){a="ap_"+uid();sv("mdo_ap",a)}
  return a;
 }
-function syncAtivo(){return !!(SYNC.url&&SYNC.token)}
+/* 3B — endereço e credenciais automáticos: o app usa o endereço de onde foi aberto (Vercel) e a sessão do login.
+   O segredo antigo (SYNC.token) só continua valendo em aparelhos que já o tinham, durante a transição. */
+function syncBase(){
+ const u=String(SYNC.url||"").trim()||(/^https?:$/.test(location.protocol)?location.origin:"");
+ return u.replace(/\/$/,"")}
+function syncAtivo(){return !!(syncBase()&&(SYNC.token||SESS.token))}
+/* o servidor recusou a credencial (sessão vencida): pede novo login; o que está pendente continua guardado neste aparelho */
+function sessaoExpirou(){
+ const logado=!!cur;
+ SYNC.token="";sS();
+ SESS={token:"",l:"",exp:0};sv(K.sess,SESS);
+ cur=null;sv(K.s,null);
+ try{Promise.resolve(camOff()).catch(()=>{})}catch(e){}
+ showLogin();syncStatus();
+ const e=$("lgE");if(e&&logado)e.textContent="Sua sessão expirou. Entre de novo para continuar sincronizando — o que ficou pendente está guardado neste aparelho."}
+function falhaHTTP(r,j){const e=new Error((j&&j.erro)||("HTTP "+r.status));e.status=r.status;return e}
 function syncStatus(){
  const el=$("syS");if(!el)return;
  const p=FILA.length;
  let t;
- if(!syncAtivo())t="⚪ Sincronização desligada — tudo fica neste aparelho. Configure em Admin › Sincronização.";
- else if(p)t="🟡 "+p+" operação"+(p>1?"s":"")+" aguardando confirmação do servidor.";
- else if(SYNC.ultimoErro)t="🔴 Último envio falhou: "+SYNC.ultimoErro+". Tentando de novo.";
- else t="🟢 Tudo confirmado pelo servidor"+(SYNC.ultimoOk?" · "+fmt(SYNC.ultimoOk):"")+".";
+ if(!syncAtivo())t="⚪ Entre com sua conta para sincronizar"+(p?" · "+p+" pendente"+(p>1?"s":""):"");
+ else if(p&&SYNC.ultimoErro)t="🔴 "+p+" aguardando envio · tentando de novo";
+ else if(p)t="🟡 "+p+(p>1?" operações aguardando":" operação aguardando")+" confirmação";
+ else if(SYNC.ultimoErro)t="🔴 Falha ao sincronizar: "+SYNC.ultimoErro;
+ else t="🟢 Sincronizado automaticamente"+(SYNC.ultimoOk?" · "+new Date(SYNC.ultimoOk).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}):"");
  el.textContent=t;
- const b=$("syB");if(b)b.textContent=syncAtivo()?"🔄 Sincronizar agora":"🔄 Sincronizar agora (desligado)";
 }
 /* cabeçalhos com o segredo compartilhado */
-function syncHeaders(){return{"Content-Type":"application/json","X-MDO-Token":SYNC.token}}
+function syncHeaders(){
+ const h={"Content-Type":"application/json"};
+ if(SESS.token)h["X-MDO-Sessao"]=SESS.token;
+ if(SYNC.token)h["X-MDO-Token"]=SYNC.token;   /* só em aparelhos antigos, durante a transição */
+ return h}
 /* ETAPA 6 — busca de produtos no servidor, com filtro e paginação (não carrega tudo de uma vez) */
 async function buscarProdutosServidor(termo,pag){
  if(!syncAtivo())return null;
  try{
-  const u=SYNC.url.replace(/\/$/,"")+"/api/produtos?q="+encodeURIComponent(termo||"")+"&pagina="+((pag||0)+1)+"&tamanho=20";
+  const u=syncBase()+"/api/produtos?q="+encodeURIComponent(termo||"")+"&pagina="+((pag||0)+1)+"&tamanho=20";
   const r=await fetch(u,{headers:syncHeaders()});
   const j=await r.json().catch(()=>({}));
-  if(!r.ok||!j.ok)throw new Error(j.erro||("HTTP "+r.status));
+  if(!r.ok||!j.ok)throw falhaHTTP(r,j);
   return j;
  }catch(e){SYNC.ultimoErro=(e&&e.message)||"falha de rede";sS();return null}
 }
@@ -527,25 +548,36 @@ async function enviarLote(movs){
  const usados=new Set(movs.map(m=>String(m.c)));
  const produtos=PP.filter(p=>usados.has(String(p[0]))).map(p=>({
   codigo:String(p[0]),descricao:p[1],cor:p[2],inicial:Math.max(0,parseInt(p[3],10)||0)}));
- const r=await fetchT(SYNC.url.replace(/\/$/,"")+"/api/movimentos",{
+ const r=await fetchT(syncBase()+"/api/movimentos",{
   method:"POST",headers:syncHeaders(),body:JSON.stringify({produtos:produtos,movimentos:movs})},20000);
  const j=await r.json().catch(()=>({}));
- if(!r.ok||!j.ok)throw new Error(j.erro||("HTTP "+r.status));
+ if(!r.ok||!j.ok)throw falhaHTTP(r,j);
  return j;
 }
 /* recebe do servidor o que outros aparelhos registraram e junta sem duplicar */
 async function receberNovidades(){
- const r=await fetchT(SYNC.url.replace(/\/$/,"")+"/api/estado?desde="+(SYNC.desde||0),{headers:syncHeaders()},20000);
- const j=await r.json().catch(()=>({}));
- if(!r.ok||!j.ok)throw new Error(j.erro||("HTTP "+r.status));
- let novos=0;
- (j.movimentos||[]).forEach(m=>{
-  if(M.some(x=>x.id===m.id))return;
-  if(!m.status)m.status="confirmado";if(!m.origem)m.origem="outro aparelho (servidor)";
-  M.push(m);novos++;
- });
+ /* 3B — lê TODAS as páginas (antes só a primeira) e volta 60 s no cursor: gravações que demoraram não se perdem.
+    Como cada movimentação tem id único, o que já existe aqui é ignorado. */
+ const desde=Math.max(0,(SYNC.desde||0)-60000);
+ const ja=new Set(M.map(x=>x.id));
+ let novos=0,pagina=1,marca=0,completo=false;
+ while(pagina<=200){
+  const r=await fetchT(syncBase()+"/api/estado?desde="+desde+"&tamanho=500&pagina="+pagina,{headers:syncHeaders()},20000);
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok||!j.ok)throw falhaHTTP(r,j);
+  if(pagina===1)marca=j.servidorEm||0;
+  (j.movimentos||[]).forEach(m=>{
+   if(ja.has(m.id))return;
+   ja.add(m.id);
+   if(!m.status)m.status="confirmado";if(!m.origem)m.origem="outro aparelho (servidor)";
+   M.push(m);novos++;
+  });
+  if(pagina>=(j.paginas||1)){completo=true;break}
+  pagina++;
+ }
  if(novos){sM();reidx()}
- SYNC.desde=j.servidorEm||SYNC.desde;sS();
+ if(completo&&marca)SYNC.desde=marca;   /* só avança o cursor depois de ler tudo */
+ sS();
  return novos;
 }
 /* sincronização completa: envia pendentes e depois busca novidades */
@@ -587,6 +619,7 @@ async function sincronizarUma(opts){
   syncStatus();
   return{ok:true,confirmados,recusados,novos};
  }catch(e){
+  if(e&&e.status===401){sessaoExpirou();return{ok:false,motivo:"sessão expirada"}}
   SYNC.ultimoErro=(e&&e.message)||"falha de rede";sS();syncStatus();
   return{ok:false,motivo:SYNC.ultimoErro};
  }finally{if(botao)botao.disabled=false}
@@ -1233,7 +1266,7 @@ function drawPbi(){
 /* ===== ETAPA 4 — Login, autocadastro e administração com segurança no servidor ===== */
 /* Com servidor configurado, senha, papel, bloqueio e desativação são decididos pela API da Vercel.
    Sem servidor, o app segue funcionando local e diz isso — nunca finge ter validado. */
-function contasAtivas(){return !!(SYNC.url&&SYNC.token)}
+function contasAtivas(){return !!syncBase()}
 function sessValida(){return contasAtivas()&&SESS.token&&SESS.exp>Date.now()}
 function salvarSess(j){
  SESS={token:j.sessao||"",l:j.usuario?j.usuario.l:"",exp:Date.now()+(12*60*60*1000)};
@@ -1246,21 +1279,27 @@ function salvarSess(j){
  }
 }
 function contasHeaders(extra){
- return Object.assign({"Content-Type":"application/json","X-MDO-Token":SYNC.token,"X-MDO-Sessao":SESS.token||""},extra||{});
+ return Object.assign(syncHeaders(),extra||{});
 }
 /* chama a API de contas e devolve o corpo já em JSON */
 async function apiContas(acao,dados){
- if(!contasAtivas())throw new Error("Sincronização desligada: configure o endereço e o segredo em Admin › Sincronização.");
- const r=await fetch(SYNC.url.replace(/\/$/,"")+"/api/contas",{
+ if(!contasAtivas())throw new Error("Sem endereço do servidor: abra o app pelo endereço da Vercel (https://...).");
+ const r=await fetch(syncBase()+"/api/contas",{
   method:"POST",headers:contasHeaders(),body:JSON.stringify(Object.assign({acao},dados||{}))});
  const j=await r.json().catch(()=>({}));
  return j||{};
+}
+/* pergunta ao servidor se ainda não existe nenhum usuário (só então a tela oferece "criar o administrador") */
+async function checarServidorVazio(){
+ SRV_VAZIO=false;
+ try{const j=await apiContas("situacao");SRV_VAZIO=!!(j&&j.ok&&j.vazio)}catch(e){}
+ if(SRV_VAZIO)showLogin();
 }
 /* login validado no servidor (conta tentativas e bloqueia lá também) */
 async function entrarNoServidor(){
  const l=String($("lgL").value).trim().toLowerCase(),p=$("lgP").value;
  if(!l||!p){$("lgE").textContent="Preencha login e senha.";return}
- const primeiro=!U.length;
+ const primeiro=contasAtivas()?!!SRV_VAZIO:!U.length;
  const dados={login:l,senha:p};
  if(primeiro){dados.criarAdmin=true;dados.nome=$("lgN").value.trim()}
  $("lgB").disabled=true;
@@ -1655,11 +1694,6 @@ function drawAdm(){const b=bal(),low=PP.map((p,i)=>[p,b[i]]).filter(([p,v])=>MIN
   '<button type="button" class="btn" data-a="ctCriar">Criar conta com senha provisória</button></div>'+
   '<button type="button" class="btn ghost" data-a="ctListar">🔄 Carregar contas do servidor</button>'+
   '<div id="ctL"></div></div>';
- h+='<div class="card"><h3>🔄 Sincronização</h3><div class="mu" id="syS"></div>'+
-  '<input class="in" id="syU" placeholder="Endereço do app na Vercel (https://seu-app.vercel.app)" value="'+esc(SYNC.url||"")+'" autocapitalize="none" inputmode="url">'+
-  '<input class="in" id="syT" type="password" placeholder="Segredo compartilhado (SYNC_TOKEN)" value="'+esc(SYNC.token||"")+'" autocapitalize="none">'+
-  '<button type="button" class="btn ghost" data-a="sySalvar">💾 Salvar configuração</button>'+
-  '<div class="mu">Pendentes neste aparelho: <b>'+FILA.length+'</b>'+(SYNC.ultimoErro?' · último erro: '+esc(SYNC.ultimoErro):'')+'</div></div>';
  h+='<div class="card"><h3>🧪 Conferência das leituras</h3>'+
   '<div class="mu" id="leitR">'+esc(leitResumo())+'</div>'+
   '<button type="button" class="btn ghost" data-a="leitCSV">⬇ Exportar leituras (CSV)</button>'+
@@ -1758,11 +1792,6 @@ async function act(a,i){
   alert(hs.map(x=>fmt(x.fim)+" · "+x.resp+" · "+x.itens.length+" itens · "+x.itens.filter(i=>i.dif!==0).length+" divergências").join("\n")||"Nenhum inventário concluído.");
   return}
  if(a==="pVer"){painelVer(i);return}
- if(a==="sySalvar"){
-  const u=String($("syU").value||"").trim().replace(/\/$/,""),t=String($("syT").value||"").trim();
-  if(u&&!/^https:\/\//.test(u))return alert("O endereço precisa começar com https://");
-  SYNC.url=u;SYNC.token=t;sS();audit("SINCRONIZAÇÃO CONFIGURADA",u?"ligada":"desligada");
-  syncStatus();if(syncAtivo())sincronizar({silencioso:true});return}
  if(a==="ok"){const r=REQ[i];if(!r)return;
   /* Registra no nome de quem APROVOU, guardando o solicitante no próprio registro */
   if(!reg("out",r.c,r.q,{ap:cur.l,req:r.o,reqU:r.u,origem:"aprovação do administrador"})){toast("Não foi possível aprovar: pedido com código ou quantidade inválidos. O pedido foi mantido.",true);return}
@@ -2353,11 +2382,12 @@ $("cadPh").onchange=e=>{const f=e.target.files[0];e.target.value="";cadPorFoto(f
  marcar();
 })();
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>tab(b.dataset.t));
-{const s=ls(K.s,null);if(s&&U.some(x=>x.l===s&&x.st!=="desat"&&!x.temp&&x.st!=="bloq"&&x.st!=="pend"))enter(s);else showLogin()}
+{const s=ls(K.s,null);if(s&&U.some(x=>x.l===s&&x.st!=="desat"&&!x.temp&&x.st!=="bloq"&&x.st!=="pend")&&(!contasAtivas()||SYNC.token||SESS.token))enter(s);else showLogin()}
 if(window.MDO_RESET_FEITO){const m=$("lgCadMsg");if(m)m.textContent="Reset concluído neste aparelho: crie o novo administrador (nome, login e senha)."}
 /* ETAPA 5 — alertas avaliados na abertura; sem repetir o mesmo aviso no mesmo dia */
 try{if(typeof alertas==="function"&&cur)alertas()}catch(e){}
-</script><div id="mdoVer" style="text-align:center;font-size:11px;color:var(--mu);padding:10px 0 4px">MDO Estoque · versão 6.9.3 · 2026-11</div>
+try{syncStatus()}catch(e){}
+</script><div id="mdoVer" style="text-align:center;font-size:11px;color:var(--mu);padding:10px 0 4px">MDO Estoque · versão 6.9.4 · 2026-11</div>
 <script>
   // Conecta o sinal em tempo real do Firebase com a sincronização do Estoque MDO
   window.addEventListener("mdo:sincronizar", () => {
