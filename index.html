@@ -436,10 +436,12 @@ function toast(msg,erro){const t=$("toast");t.textContent=msg;t.className="on"+(
 /* ===== Bipagem ===== */
 function card(cls,html){const r=$("res");r.className="card res flash "+cls;r.innerHTML=html}
 const nomeP=c=>{const i=idx[c];return i==null?c:PP[i][1]+" "+PP[i][2]};
-function unk(c){beep(false);
+function unk(c,origem){beep(false);
  /* leitura parcial de um código (menos de 11 dígitos) não é oferecida para cadastro */
  const pareceCodigo=!/^\d+$/.test(c)||c.length>=11;
- if(pareceCodigo&&isA()&&confirm("Código "+c+" não cadastrado. Cadastrar produto agora?")){
+ /* 6.10.3 — leitura vinda da câmera (inclui o quadro da câmera) nunca abre a caixa de cadastro: só mostra o aviso */
+ const daCamera=/câmera/.test(String(origem||""));
+ if(pareceCodigo&&!daCamera&&isA()&&confirm("Código "+c+" não cadastrado. Cadastrar produto agora?")){
   const d=prompt("Descrição do produto:");if(!d)return;const cor=prompt("Cor:")||"",q0=parseInt(prompt("Estoque inicial:","0"),10)||0;
   PP.push([c,d.trim().toUpperCase(),cor.trim().toUpperCase(),q0]);sP("P",PP);reidx();draw();last="";audit("PRODUTO CADASTRADO",c,d.trim());
   card("","<h3>✅ Produto cadastrado</h3><b>"+esc(d)+"</b><div class='mu'>"+esc(c)+"</div>");return}
@@ -447,7 +449,7 @@ function unk(c){beep(false);
 /* ETAPA 8 — depois de uma leitura processada com sucesso, a quantidade por bipada volta para 1 */
 function qtyReset(){qty=1;const v=$("qv");if(v)v.textContent="1"}
 function scan(raw,origem){if(!cur)return;const c=normCode(raw);if(!c)return;
- if(idx[c]==null)return unk(c);
+ if(idx[c]==null)return unk(c,origem);
  const i=idx[c],p=PP[i];
  if(mode==="cnt"){
   CNT[c]={q:(CNT[c]?CNT[c].q||0:0)+qty,l:cur.l,n:cur.n,ts:Date.now()};sC();hit(c);beep(true);
@@ -1831,7 +1833,7 @@ async function act(a,i){
   audit("LEITURAS","registro limpo");return}
  if(a==="camCopiar"){camDiagCopiar();return}
  if(a==="camZerar"){
-  CAMDIAG.aparelho="";CAMDIAG.leitor="";CAMDIAG.zoomMax=0;CAMDIAG.digital=0;CAMDIAG.lidas=0;CAMDIAG.falhas=0;CAMDIAG.ultima=0;CAMDIAG.rep=0;CAMDIAG.roi="";CAMDIAG.ultCod="";CAMDIAG.ultFmt="";CAMDIAG.naMoldura=null;CAMDIAG.noQuadro=null;
+  CAMDIAG.aparelho="";CAMDIAG.leitor="";CAMDIAG.zoomMax=0;CAMDIAG.digital=0;CAMDIAG.lidas=0;CAMDIAG.falhas=0;CAMDIAG.ultima=0;CAMDIAG.rep=0;CAMDIAG.roi="";CAMDIAG.ultCod="";CAMDIAG.ultFmt="";CAMDIAG.naMoldura=null;CAMDIAG.noQuadro=null;CAMDIAG.fit="";CAMDIAG.quadros=null;CAMDIAG.detec=null;CAMDIAG.msQuadro=0;CAMDIAG.msPrimeira=null;CAMDIAG.msAceita=null;
   camDiagSalvar();audit("DIAGNÓSTICO DA CÂMERA","zerado");
   const el=$("camD");if(el)el.textContent=camDiagTexto();return}
  if(a==="invIni"){invIniciar();return}
@@ -2009,7 +2011,10 @@ function camDiagTexto(){
   " · não lidas: "+d.falhas+" · repetições barradas: "+(d.rep||0)+
   " · vídeo: "+((d.vw&&d.vh)?(d.vw+"×"+d.vh):"—")+
   " · visor: "+((d.cw&&d.ch)?(d.cw+"×"+d.ch):"—")+
-  " · área lida (moldura): "+(d.roi||"—")+
+  " · área lida (moldura): "+(d.roi||"—")+" ("+(d.fit||"—")+")"+
+  " · análise por quadro: "+(d.msQuadro?d.msQuadro+" ms":"—")+" · quadros analisados: "+(d.quadros!=null?d.quadros:"—")+
+  " · quadros com código: "+(d.detec!=null?d.detec:"—")+
+  " · 1ª detecção após: "+(d.msPrimeira!=null?d.msPrimeira+" ms":"—")+" · 1ª leitura aceita após: "+(d.msAceita!=null?d.msAceita+" ms":"—")+
   " · último código lido: "+(d.ultCod?d.ultCod+(d.ultFmt?" ("+d.ultFmt+")":""):"—")+
   " · códigos na moldura: "+(d.naMoldura!=null?d.naMoldura:"—")+
   " · códigos no quadro inteiro: "+(d.noQuadro!=null?d.noQuadro:"—")+
@@ -2267,8 +2272,9 @@ function escolherCentral(lista,cw,ch){
  return melhor?{item:melhor,dentro}:null}
 /* copia o recorte da moldura para um canvas reaproveitado e devolve o que o leitor deve olhar */
 function recorteMoldura(v,box,cv){
- const r=roiDoVideo(geometriaMoldura(v,box));
+ const g=geometriaMoldura(v,box),r=roiDoVideo(g);
  if(!r)return null;
+ CAMDIAG.fit=g.fit+(g.zoom>1?" + zoom digital "+g.zoom.toFixed(1)+"x":"");
  if(cv.width!==r.sw)cv.width=r.sw;
  if(cv.height!==r.sh)cv.height=r.sh;
  const cx=cv.getContext("2d");if(!cx)return null;
@@ -2283,6 +2289,8 @@ function contarNoQuadro(det,v){
 async function startNative(box,f){
  const fb=f.filter(x=>FMT_BIPAR.includes(x));CONF_LEITURA.c="";CONF_LEITURA.n=0;
  const det=new BarcodeDetector({formats:fb.length?fb:f});let stream=null;const cvRoi=document.createElement("canvas");
+ const agoraMs=()=>(window.performance&&performance.now)?performance.now():Date.now();
+ CAMDIAG.quadros=0;CAMDIAG.detec=0;CAMDIAG.msQuadro=0;CAMDIAG.msPrimeira=null;CAMDIAG.msAceita=null;
  /* 6.10.0 — tenta 1080p a 30 quadros (mais pixels nas barras finas da etiqueta); se o aparelho recusar, volta para 720p e por fim para qualquer câmera */
  const pedidos=[{facingMode:{ideal:"environment"},width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:30}},{facingMode:{ideal:"environment"},width:{ideal:1280},height:{ideal:720}}];
  for(const vd of pedidos){
@@ -2294,15 +2302,20 @@ async function startNative(box,f){
  try{await v.play()}catch(e){}
  focusCont(stream.getVideoTracks()[0]);
  const z=await aplicarZoom(stream,box);
- let on=true,rodando=false;
+ let on=true,rodando=false;const tIni=agoraMs();
+ /* 6.10.3 — o diagnóstico antigo só era gravado ao abrir a câmera e ao aceitar uma leitura; agora é gravado a cada 2 s enquanto a câmera roda */
+ const tmrDiag=setInterval(()=>{if(on)camDiagSalvar()},2000);
  try{const t0=stream.getVideoTracks()[0];t0&&t0.addEventListener&&t0.addEventListener("ended",()=>{if(on)camInterrompida()})}catch(e){}
  (async()=>{while(on){try{if(v.readyState>=2&&!rodando){const alvo=recorteMoldura(v,box,cvRoi);   /* 6.10.2: só o que está dentro da moldura */
    if(!alvo){rodando=false;await new Promise(r=>setTimeout(r,40));continue}
-   rodando=true;det.detect(alvo.src).then(r=>{const e=r&&r.length?escolherCentral(r,alvo.w,alvo.h):null;
+   rodando=true;const tq=agoraMs();det.detect(alvo.src).then(r=>{const dq=agoraMs()-tq;
+    CAMDIAG.msQuadro=CAMDIAG.msQuadro?Math.round(CAMDIAG.msQuadro*0.8+dq*0.2):Math.round(dq);CAMDIAG.quadros=(CAMDIAG.quadros||0)+1;
+    const e=r&&r.length?escolherCentral(r,alvo.w,alvo.h):null;
     if(e){const it=e.item,cod=String(it.rawValue);
+     CAMDIAG.detec=(CAMDIAG.detec||0)+1;if(CAMDIAG.msPrimeira==null)CAMDIAG.msPrimeira=Math.round(agoraMs()-tIni);
      ultimaConf=typeof it.confidence==="number"?it.confidence:null;
      CAMDIAG.ultCod=cod;CAMDIAG.ultFmt=String(it.format||"");CAMDIAG.naMoldura=e.dentro;
-     if(confirmarLeitura(cod))contarNoQuadro(det,v)}}).catch(()=>{}).then(()=>{rodando=false});
+     if(confirmarLeitura(cod)){if(CAMDIAG.msAceita==null)CAMDIAG.msAceita=Math.round(agoraMs()-tIni);contarNoQuadro(det,v)}}}).catch(()=>{}).then(()=>{rodando=false});
    if(Date.now()-(ULTQUADRO?ULTQUADRO.quando:0)>1500)guardarQuadro(v)}}catch(e){}await new Promise(r=>setTimeout(r,40))}})();
  const mover=async(alvo)=>{
   const t=stream.getVideoTracks()[0],c=t&&t.getCapabilities&&t.getCapabilities();
@@ -2313,7 +2326,7 @@ async function startNative(box,f){
   v.style.transformOrigin="50% 50%";v.style.transform=falta>1.01?("scale("+falta+")"):"";
   return{nativo:nat,falta};
  };
- return{stop:async()=>{on=false;stream.getTracks().forEach(t=>t.stop())},clear:()=>{box.innerHTML=""},zoom:z,mdoLeitor:"nativo",mdoZoom:z,mdoZoomMover:mover}}
+ return{stop:async()=>{on=false;clearInterval(tmrDiag);camDiagSalvar();stream.getTracks().forEach(t=>t.stop())},clear:()=>{box.innerHTML=""},zoom:z,mdoLeitor:"nativo",mdoZoom:z,mdoZoomMover:mover}}
 /* Motor 2 (iPhone/Safari e demais): biblioteca html5-qrcode */
 async function startLib(box){
  const F=Html5QrcodeSupportedFormats,o={verbose:false,formatsToSupport:[F.CODE_128,F.EAN_13,F.QR_CODE],experimentalFeatures:{useBarCodeDetectorIfSupported:true}};
@@ -2520,7 +2533,7 @@ if(window.MDO_RESET_FEITO){const m=$("lgCadMsg");if(m)m.textContent="Reset concl
 /* ETAPA 5 — alertas avaliados na abertura; sem repetir o mesmo aviso no mesmo dia */
 try{if(typeof alertas==="function"&&cur)alertas()}catch(e){}
 try{syncStatus()}catch(e){}
-</script><div id="mdoVer" style="text-align:center;font-size:11px;color:var(--mu);padding:10px 0 4px">MDO Estoque · versão 6.10.2 · 2026-11</div>
+</script><div id="mdoVer" style="text-align:center;font-size:11px;color:var(--mu);padding:10px 0 4px">MDO Estoque · versão 6.10.3 · 2026-11</div>
 <script>
   // Conecta o sinal em tempo real do Firebase com a sincronização do Estoque MDO
   window.addEventListener("mdo:sincronizar", () => {
