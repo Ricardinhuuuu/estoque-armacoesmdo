@@ -5,18 +5,22 @@
  * Só responde "ok" depois de a gravação ter sido confirmada; o app usa essa resposta
  * para tirar a operação da fila de pendentes.
  *
+ * Acesso: sessão de login (X-MDO-Sessao) ou, na transição, o SYNC_TOKEN (veja _lib/sessao.js).
+ *
  * Variáveis de ambiente (Vercel › Project › Settings › Environment Variables):
  *   POSTGRES_URL   string de conexão do Postgres (criada pela integração Supabase;
  *                  DATABASE_URL funciona como alternativa)
- *   SYNC_TOKEN     segredo compartilhado com o aplicativo
+ *   SYNC_TOKEN     segredo compartilhado (modo de transição)
+ *   EXIGIR_SESSAO  opcional: com o valor 1, o SYNC_TOKEN deixa de valer e só login vale
  *
- * Sem essas variáveis a API responde 503 e o app continua funcionando no modo local:
+ * Sem o banco a API responde 503 e o app continua funcionando no modo local:
  * nada é mostrado como sincronizado sem confirmação real do servidor.
  */
 
 const { Pool } = require("pg");
 const { aplicarLote } = require("./_lib/movimentos.js");
 const { notificarSincronizacao } = require("./_lib/firestore-sync");
+const { autorizar } = require("./_lib/sessao.js");
 
 async function sql(cliente, texto, params) {
   return cliente.query(texto, params);
@@ -137,14 +141,21 @@ module.exports = async function handler(req, res) {
     return;
   }
 
-  const segredo = process.env.SYNC_TOKEN;
-  const enviado = (req.headers && (req.headers["x-mdo-token"] || req.headers.authorization || "")).replace(/^Bearer\s+/i, "");
-  if (!segredo) {
-    res.status(503).json({ ok: false, erro: "servidor sem SYNC_TOKEN configurado", modo: "local" });
+  const db = await conectar();
+  if (!db) {
+    res.status(503).json({ ok: false, erro: "banco não configurado (POSTGRES_URL)", modo: "local" });
     return;
   }
-  if (enviado !== segredo) {
-    res.status(401).json({ ok: false, erro: "credencial inválida" });
+
+  let acesso;
+  try {
+    acesso = await autorizar(req, db);
+  } catch (e) {
+    res.status(500).json({ ok: false, erro: "falha ao validar o acesso: " + (e && e.message ? e.message : String(e)) });
+    return;
+  }
+  if (!acesso.ok) {
+    res.status(401).json({ ok: false, erro: acesso.erro });
     return;
   }
 
@@ -154,12 +165,6 @@ module.exports = async function handler(req, res) {
   }
   if (!corpo || !Array.isArray(corpo.movimentos)) {
     res.status(400).json({ ok: false, erro: "envie { movimentos: [...] }" });
-    return;
-  }
-
-  const db = await conectar();
-  if (!db) {
-    res.status(503).json({ ok: false, erro: "banco não configurado (POSTGRES_URL)", modo: "local" });
     return;
   }
 
