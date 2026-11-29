@@ -1740,7 +1740,7 @@ function drawAdm(){const b=bal(),low=PP.map((p,i)=>[p,b[i]]).filter(([p,v])=>MIN
  h+='<div id="rel"></div>';
  h+='<div class="card"><h3>🗂 Dados</h3><button type="button" class="btn" data-a="imp">📥 Importar planilha de produtos (.xlsx/.csv)</button><button type="button" class="btn ghost" data-a="exL">⬇ Exportar Log (CSV)</button><button type="button" class="btn ghost" data-a="exE">⬇ Exportar Estoque atual (CSV)</button><button type="button" class="btn ghost" data-a="bk">💾 Baixar backup (JSON)</button><button type="button" class="btn ghost" data-a="bi">♻ Importar/mesclar backup de outro aparelho</button><label class="mu" style="display:block;margin:10px 0"><input type="checkbox" id="abT" '+(ls(K.ab,true)?"checked":"")+'> Backup automático diário ao entrar</label><button type="button" class="btn red" data-a="clr">🗑 Ocultar movimentações deste aparelho (mantém o original)</button></div>';
  $("adm").innerHTML=h;
- $("adm").querySelectorAll("[data-l]").forEach(b=>b.onclick=()=>act(b.dataset.a,b.dataset.l));
+ $("adm").querySelectorAll("[data-l]").forEach(b=>b.onclick=()=>actSeguro(b.dataset.a,b.dataset.l));
  const sb=$("syB");if(sb)sb.onclick=()=>sincronizar();
  const ad=$("audDet");if(ad)ad.ontoggle=()=>{AUD_ABERTO=ad.open};
  const av2=$("avsDet");if(av2)av2.ontoggle=()=>{AVS_ABERTO=av2.open};
@@ -1751,10 +1751,14 @@ $("adm").onchange=e=>{if(e.target.id==="abT")sP("ab",e.target.checked)};
 $("adm").onclick=e=>{const x=e.target.closest("[data-a]");if(!x)return;
  const a=x.dataset.a,i=x.dataset.i;
  /* 6.10.8 — alerta: o valor do botão é o NOME do alerta + ligar/desligar; antes virava número (NaN) e o clique não fazia nada */
- act(a,x.dataset.l!=null?x.dataset.l:(a==="alCfg"?(i+":"+x.dataset.v):(a==="cm"?i:+i)))};
+ actSeguro(a,x.dataset.l!=null?x.dataset.l:(a==="alCfg"?(i+":"+x.dataset.v):(a==="cm"?i:+i)))};
+/* 6.10.9 — qualquer erro numa ação do Admin agora aparece numa faixa vermelha, em vez de o botão simplesmente não fazer nada */
+function actSeguro(a,i){
+ try{return Promise.resolve(act(a,i)).catch(e=>toast("Não foi possível concluir a ação ("+a+"): "+((e&&e.message)||e),true))}
+ catch(e){toast("Não foi possível concluir a ação ("+a+"): "+((e&&e.message)||e),true)}}
 /* ATUALIZAÇÃO 05 — confere de novo, a cada ação, o papel gravado (não só o que está na memória da tela). Com servidor, quem autoriza é a API. */
 function adminOK(){
- if(!cur||cur.r!=="admin")return false;
+ if(!cur||cur.r!=="admin"){toast("Sem permissão: este login não está como administrador neste aparelho.",true);return false}   /* 6.10.9: antes falhava em silêncio */
  const f=ls(K.u,[]).find(x=>x&&x.l===cur.l);
  if(!f||f.r!=="admin"||f.st==="desat"||f.st==="bloq"||f.st==="pend"){toast("Sem permissão para esta ação.",true);return false}
  return true}
@@ -2615,7 +2619,7 @@ if(window.MDO_RESET_FEITO){const m=$("lgCadMsg");if(m)m.textContent="Reset concl
 /* ETAPA 5 — alertas avaliados na abertura; sem repetir o mesmo aviso no mesmo dia */
 try{if(typeof alertas==="function"&&cur)alertas()}catch(e){}
 try{syncStatus()}catch(e){}
-</script><div id="mdoVer" style="text-align:center;font-size:11px;color:var(--mu);padding:10px 0 4px">MDO Estoque · versão 6.10.8 · 2026-11</div>
+</script><div id="mdoVer" style="text-align:center;font-size:11px;color:var(--mu);padding:10px 0 4px">MDO Estoque · versão 6.10.9 · 2026-11</div>
 <script>
   // Conecta o sinal em tempo real do Firebase com a sincronização do Estoque MDO
   window.addEventListener("mdo:sincronizar", () => {
