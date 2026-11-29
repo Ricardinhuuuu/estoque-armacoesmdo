@@ -2327,7 +2327,10 @@ async function trocarParaBiblioteca(box,motivo){
  TROCANDO=false}
 async function startNative(box,f,onFalha){
  ZOOMATUAL=ZOOM_NATIVO;   /* 6.10.4 */
- let nErr=0,roiTotal=false,trocou=false;CAMDIAG.erroLeitor="";CAMDIAG.modo="";CAMDIAG.fallback="";
+ let nErr=0,roiTotal=true,alternou=false,trocou=false;CAMDIAG.erroLeitor="";CAMDIAG.fallback="";
+ /* 6.10.6 (Etapa C) — padrão no Android: lê o quadro inteiro e só vale código com o centro dentro da moldura (regra da 6.10.2 mantida). No A35 o recorte só
+    da moldura não detectou nada; só depois de passar para o quadro inteiro vieram as leituras. */
+ CAMDIAG.modo="quadro inteiro (moldura só filtra)";
  const fb=f.filter(x=>FMT_BIPAR.includes(x));CONF_LEITURA.c="";CONF_LEITURA.n=0;
  const det=new BarcodeDetector({formats:fb.length?fb:f});let stream=null;const cvRoi=document.createElement("canvas");
  const agoraMs=()=>(window.performance&&performance.now)?performance.now():Date.now();
@@ -2358,12 +2361,11 @@ async function startNative(box,f,onFalha){
      CAMDIAG.ultCod=cod;CAMDIAG.ultFmt=String(it.format||"");CAMDIAG.naMoldura=e.dentro;
      if(confirmarLeitura(cod)){if(CAMDIAG.msAceita==null)CAMDIAG.msAceita=Math.round(agoraMs()-tIni);contarNoQuadro(det,v)}}}).catch(er=>{nErr++;CAMDIAG.erroLeitor=String((er&&(er.name||er.message))||er||"erro").slice(0,80)}).then(()=>{rodando=false});}}catch(e){}await new Promise(r=>setTimeout(r,40))}})();
  /* 6.10.5 — vigia: antes, erro do leitor do aparelho era engolido em silêncio e a câmera ficava ligada sem nunca ler.
-    (1) 3 s sem nenhum quadro analisado e 3+ erros → troca para a biblioteca; (2) 6 s com quadros mas sem nenhum código → lê o quadro inteiro
-    (só vale código cujo centro está dentro da moldura, como na 6.10.2); (3) 20 s sem nenhum código → troca para a biblioteca. Troca uma vez por abertura. */
+    (1) 3 s sem nenhum quadro analisado e 3+ erros → troca para a biblioteca; (2) 6 s com quadros mas sem nenhum código → alterna uma vez entre quadro inteiro e só moldura; (3) 20 s sem nenhum código → troca para a biblioteca. Troca uma vez por abertura. */
  const falhar=(m)=>{if(trocou)return;trocou=true;CAMDIAG.fallback=m;camDiagSalvar();if(onFalha)onFalha(m)};
  const tmrVig=setInterval(()=>{if(!on||trocou)return;const t=(agoraMs()-tIni)/1000;
   if(t>=3&&!(CAMDIAG.quadros>0)&&nErr>=3)falhar("o leitor do aparelho não respondeu");
-  else if(t>=6&&!roiTotal&&CAMDIAG.quadros>0&&!(CAMDIAG.detec>0)){roiTotal=true;CAMDIAG.modo="quadro inteiro (moldura só filtra)";camDiagSalvar()}
+  else if(t>=6&&!alternou&&CAMDIAG.quadros>0&&!(CAMDIAG.detec>0)){alternou=true;roiTotal=!roiTotal;CAMDIAG.modo=roiTotal?"quadro inteiro (moldura só filtra)":"só dentro da moldura (alternou após 6 s)";camDiagSalvar()}
   else if(t>=20&&!(CAMDIAG.detec>0))falhar("nenhum código lido em 20 s")},1000);
  const mover=async(alvo)=>{
   const t=stream.getVideoTracks()[0],c=t&&t.getCapabilities&&t.getCapabilities();
@@ -2584,7 +2586,7 @@ if(window.MDO_RESET_FEITO){const m=$("lgCadMsg");if(m)m.textContent="Reset concl
 /* ETAPA 5 — alertas avaliados na abertura; sem repetir o mesmo aviso no mesmo dia */
 try{if(typeof alertas==="function"&&cur)alertas()}catch(e){}
 try{syncStatus()}catch(e){}
-</script><div id="mdoVer" style="text-align:center;font-size:11px;color:var(--mu);padding:10px 0 4px">MDO Estoque · versão 6.10.5 · 2026-11</div>
+</script><div id="mdoVer" style="text-align:center;font-size:11px;color:var(--mu);padding:10px 0 4px">MDO Estoque · versão 6.10.6 · 2026-11</div>
 <script>
   // Conecta o sinal em tempo real do Firebase com a sincronização do Estoque MDO
   window.addEventListener("mdo:sincronizar", () => {
