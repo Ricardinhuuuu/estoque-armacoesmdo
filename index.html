@@ -2402,38 +2402,4 @@ try{if(typeof alertas==="function"&&cur)alertas()}catch(e){}
   });
 </script>
 </body></html>
-  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
-  import { getFirestore, doc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
-
-  const firebaseConfig = {
-    apiKey: "AIzaSyC8y3CQ7flgCfRc1TrXFa1tWHxOhXO_DUg",
-    authDomain: "estoque-armacoesmdo.firebaseapp.com",
-    projectId: "estoque-armacoesmdo",
-    appId: "1:241936206304:web:eaaae638a4ebc397aa0385"
-  };
-
-  const app = initializeApp(firebaseConfig);
-  const db = getFirestore(app);
-
-  let ignorarPrimeiraLeitura = true;
-  let ultimoTimestampVisto = 0;
-
-  onSnapshot(doc(db, "sync_status", "estoque_mdo"), (snap) => {
-    if (!snap.exists()) return;
-    const dados = snap.data() || {};
-    const ts = Number(dados.atualizadoEm || 0);
-
-    if (ignorarPrimeiraLeitura) {
-      ignorarPrimeiraLeitura = false;
-      ultimoTimestampVisto = ts;
-      return;
-    }
-
-    if (ts && ts === ultimoTimestampVisto) return;
-    ultimoTimestampVisto = ts;
-
-    // Dispara um evento global para o seu código do index.html / src atualizar a tela
-    window.dispatchEvent(new CustomEvent("mdo:sincronizar", { detail: dados }));
-  });
-</script> 
-</body></html>
+  
