@@ -2294,6 +2294,20 @@ let CONTANDO=false;
 function contarNoQuadro(det,v){
  if(CONTANDO)return;CONTANDO=true;
  det.detect(v).then(r=>{CAMDIAG.noQuadro=(r||[]).length;camDiagSalvar()}).catch(()=>{}).then(()=>{CONTANDO=false})}
+/* 6.10.7 (Etapa D, item 1) — em celulares Android com várias câmeras traseiras o Chrome pode abrir a lente grande-angular (sem foco automático) quando o app só pede
+   "câmera traseira". Depois da permissão os nomes das câmeras ficam disponíveis: abre a principal ("camera2 0, facing back") em vez de deixar o Chrome escolher.
+   Só age com 2 ou mais câmeras traseiras; se não achar a principal, ou se algo falhar, nada muda em relação à 6.10.6. */
+async function camTraseiraPrincipal(streamAtual){
+ try{
+  if(!(navigator.mediaDevices&&navigator.mediaDevices.enumerateDevices))return null;
+  const t=streamAtual&&streamAtual.getVideoTracks&&streamAtual.getVideoTracks()[0];
+  const idAtual=t&&t.getSettings?t.getSettings().deviceId:null;
+  const lista=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==="videoinput"&&/back|rear|traseira|environment/i.test(d.label||""));
+  if(lista.length<2)return null;
+  const p=lista.find(d=>/camera2?\s*0\b/i.test(d.label||""));
+  if(!p||!p.deviceId||p.deviceId===idAtual)return null;
+  return p.deviceId;
+ }catch(e){return null}}
 /* 6.10.5 — no modo "quadro inteiro": fica só com os códigos cujo centro está dentro da moldura e converte para coordenadas do recorte */
 function emMoldura(lista,a){
  const o=[];
@@ -2342,6 +2356,17 @@ async function startNative(box,f,onFalha){
   catch(e){if(e&&(e.name==="NotAllowedError"||e.name==="NotReadableError"||e.name==="SecurityError"))throw e}
  }
  if(!stream)stream=await navigator.mediaDevices.getUserMedia({video:true,audio:false});
+ /* 6.10.7 — troca para a câmera traseira principal, se o Chrome abriu outra */
+ try{
+  const idP=await camTraseiraPrincipal(stream);
+  if(idP){
+   stream.getTracks().forEach(t=>t.stop());
+   let novo=null;
+   try{novo=await navigator.mediaDevices.getUserMedia({video:{deviceId:{exact:idP},width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:30}},audio:false})}catch(e){}
+   if(!novo)novo=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"}},audio:false});
+   stream=novo;
+  }
+ }catch(e){if(!stream||!stream.active)stream=await navigator.mediaDevices.getUserMedia({video:true,audio:false})}
  const v=document.createElement("video");v.setAttribute("playsinline","");v.muted=true;v.autoplay=true;v.style.cssText="width:100%;height:100%;display:block;object-fit:contain";v.srcObject=stream;box.appendChild(v);
  try{await v.play()}catch(e){}
  focusCont(stream.getVideoTracks()[0]);
@@ -2382,7 +2407,10 @@ async function startLib(box,semDetectorNavegador){
  const F=Html5QrcodeSupportedFormats,o={verbose:false,formatsToSupport:[F.CODE_128,F.EAN_13,F.QR_CODE],experimentalFeatures:{useBarCodeDetectorIfSupported:!semDetectorNavegador}};
  const cfg={fps:30,disableFlip:true,qrbox:(w,h)=>({width:Math.floor(w*.92),height:Math.floor(h*.42)})};
  let q=new Html5Qrcode("cam",o);
- try{await q.start({facingMode:"environment"},{...cfg,videoConstraints:{facingMode:"environment",width:{ideal:1280},height:{ideal:720}}},dedupe,()=>{})}
+ /* 6.10.7 — só na troca automática (Android): a mesma câmera principal; o iPhone e o caminho normal da biblioteca não mudam */
+ const camId=semDetectorNavegador?await camTraseiraPrincipal(null):null;
+ const vc=camId?{deviceId:{exact:camId},width:{ideal:1280},height:{ideal:720}}:{facingMode:"environment",width:{ideal:1280},height:{ideal:720}};
+ try{await q.start(camId?{deviceId:{exact:camId}}:{facingMode:"environment"},{...cfg,videoConstraints:vc},dedupe,()=>{})}
  catch(e){try{await q.clear()}catch(x){}
   if(e&&(e.name==="NotAllowedError"||e.name==="NotReadableError"||e.name==="SecurityError"))throw e;
   q=new Html5Qrcode("cam",o);await q.start({facingMode:"environment"},cfg,dedupe,()=>{})}
@@ -2586,7 +2614,7 @@ if(window.MDO_RESET_FEITO){const m=$("lgCadMsg");if(m)m.textContent="Reset concl
 /* ETAPA 5 — alertas avaliados na abertura; sem repetir o mesmo aviso no mesmo dia */
 try{if(typeof alertas==="function"&&cur)alertas()}catch(e){}
 try{syncStatus()}catch(e){}
-</script><div id="mdoVer" style="text-align:center;font-size:11px;color:var(--mu);padding:10px 0 4px">MDO Estoque · versão 6.10.6 · 2026-11</div>
+</script><div id="mdoVer" style="text-align:center;font-size:11px;color:var(--mu);padding:10px 0 4px">MDO Estoque · versão 6.10.7 · 2026-11</div>
 <script>
   // Conecta o sinal em tempo real do Firebase com a sincronização do Estoque MDO
   window.addEventListener("mdo:sincronizar", () => {
