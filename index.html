@@ -406,6 +406,7 @@ $("out").onclick=async()=>{await camOff();cur=null;sv(K.s,null);showLogin()};
 /* Troca obrigatória de senha provisória, direto no app */
 function trocaObrig(u){
  const w=$("lg"),b=$("lgB"),t=$("lgT");
+ TROCA_PEND=true;w.style.setProperty("display","flex","important");
  $("lgN").style.display="none";$("lgL").value=u.l;$("lgL").disabled=true;
  t.textContent="Troca de senha obrigatória: escolha uma nova senha (diferente da provisória)";
  $("lgE").textContent="";$("lgP").value="";$("lgP").type="password";$("lgS").style.display="block";b.disabled=false;b.textContent="Salvar nova senha";
@@ -414,7 +415,7 @@ function trocaObrig(u){
   if(await chkHash(u,u.l,np)){$("lgE").textContent="A nova senha não pode ser igual à provisória.";return}
   try{Object.assign(u,await mkHash(np))}catch(x){$("lgE").textContent=x.message;return}
   u.temp=null;u.t=0;sU();audit("TROCA DE SENHA",u.l);
-  $("lgL").disabled=false;$("lgS").style.display="none";$("lgB").onclick=()=>lgSubmit();enter(u.l)}}
+  $("lgL").disabled=false;$("lgS").style.display="none";$("lgB").onclick=()=>lgSubmit();TROCA_PEND=false;enter(u.l)}}
 
 /* ===== Som (apito alto) e luz verde ===== */
 function initAudio(){try{if(!audioCtx)audioCtx=new(window.AudioContext||window.webkitAudioContext)();if(audioCtx.state==="suspended")audioCtx.resume()}catch(e){}}
@@ -482,10 +483,12 @@ function aparelhoId(){
 }
 /* 3B — endereço e credenciais automáticos: o app usa o endereço de onde foi aberto (Vercel) e a sessão do login.
    O segredo antigo (SYNC.token) só continua valendo em aparelhos que já o tinham, durante a transição. */
+/* 6.9.7 — enquanto a troca obrigatória de senha estiver pendente, não sincroniza (o servidor recusa sessão com senha provisória) */
+var TROCA_PEND=false;
 function syncBase(){
  const u=String(SYNC.url||"").trim()||(/^https?:$/.test(location.protocol)?location.origin:"");
  return u.replace(/\/$/,"")}
-function syncAtivo(){return !!(syncBase()&&(SYNC.token||SESS.token))}
+function syncAtivo(){return !TROCA_PEND&&!!(syncBase()&&(SYNC.token||SESS.token))}
 /* o servidor recusou a credencial (sessão vencida): pede novo login; o que está pendente continua guardado neste aparelho */
 function sessaoExpirou(){
  const logado=!!cur;
@@ -1315,6 +1318,7 @@ async function entrarNoServidor(){
 /* troca obrigatória de senha provisória, validada no servidor */
 function trocaObrigServidor(l,atual){
  const b=$("lgB"),t=$("lgT");
+ TROCA_PEND=true;$("lg").style.setProperty("display","flex","important");
  $("lgN").style.display="none";$("lgL").value=l;$("lgL").disabled=true;
  t.textContent="Troca de senha obrigatória: escolha uma nova senha (diferente da provisória)";
  $("lgE").textContent="";$("lgP").value="";$("lgP").type="password";$("lgS").style.display="block";b.disabled=false;b.textContent="Salvar nova senha";
@@ -1326,7 +1330,7 @@ function trocaObrigServidor(l,atual){
    const j=await apiContas("trocarSenha",{login:l,senhaAtual:atual,novaSenha:nova});
    if(!j.ok){$("lgE").textContent=j.erro||"Não foi possível trocar a senha.";return}
    salvarSess(j);audit("TROCA DE SENHA",l,"servidor");
-   $("lgL").disabled=false;$("lgS").style.display="none";$("lgB").onclick=()=>lgSubmit();enter(l);
+   $("lgL").disabled=false;$("lgS").style.display="none";$("lgB").onclick=()=>lgSubmit();TROCA_PEND=false;enter(l);
   }catch(e){$("lgE").textContent=(e&&e.message)||"Sem conexão com o servidor."}
   finally{b.disabled=false}
  }}
@@ -2387,7 +2391,7 @@ if(window.MDO_RESET_FEITO){const m=$("lgCadMsg");if(m)m.textContent="Reset concl
 /* ETAPA 5 — alertas avaliados na abertura; sem repetir o mesmo aviso no mesmo dia */
 try{if(typeof alertas==="function"&&cur)alertas()}catch(e){}
 try{syncStatus()}catch(e){}
-</script><div id="mdoVer" style="text-align:center;font-size:11px;color:var(--mu);padding:10px 0 4px">MDO Estoque · versão 6.9.6 · 2026-11</div>
+</script><div id="mdoVer" style="text-align:center;font-size:11px;color:var(--mu);padding:10px 0 4px">MDO Estoque · versão 6.9.7 · 2026-11</div>
 <script>
   // Conecta o sinal em tempo real do Firebase com a sincronização do Estoque MDO
   window.addEventListener("mdo:sincronizar", () => {
