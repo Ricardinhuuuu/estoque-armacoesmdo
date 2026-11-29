@@ -2099,6 +2099,7 @@ const dedupe=t=>{
 /* ETAPA 1.5 — Zoom padrão ao abrir a câmera (decisão do usuário: 2,0x; antes 3,4x).
    Ordem: zoom da câmera (quando o aparelho expõe) → ampliação digital da região central.
    O que não for possível fica explicado em #camMsg, sem criar controle novo na tela. */
+const ZOOM_NATIVO=3.4;   /* 6.10.4: zoom com que o leitor nativo (Android) abre; o iPhone/biblioteca continua em ZOOM */
 const ZOOM=2.0;                 /* ETAPA 3 (Bipar): zoom padrão — a câmera SEMPRE abre tentando 2x */
 let ZOOMATUAL=ZOOM;   /* zoom em uso; a barra pode mudar durante o uso, mas cada abertura da câmera volta a 2x */
 function zoomAviso(msg){const m=$("camMsg");if(m)m.dataset.zoom=msg||""}
@@ -2230,6 +2231,8 @@ function confirmarLeitura(c){
  const agora=Date.now();
  if(c===CONF_LEITURA.c&&agora-CONF_LEITURA.t<800)CONF_LEITURA.n++;else{CONF_LEITURA.c=c;CONF_LEITURA.n=1}
  CONF_LEITURA.t=agora;
+ /* 6.10.4 — código que existe EXATAMENTE no cadastro vale na 1ª detecção (leitura instável não espera 2 detecções); desconhecido continua exigindo 2 */
+ if(idx[String(c).trim()]!=null)return dedupe(c);
  if(CONF_LEITURA.n>=2)return dedupe(c);
  return false}
 /* 6.10.2 — leitura SÓ dentro da moldura verde (leitor nativo, Android).
@@ -2287,6 +2290,7 @@ function contarNoQuadro(det,v){
  if(CONTANDO)return;CONTANDO=true;
  det.detect(v).then(r=>{CAMDIAG.noQuadro=(r||[]).length;camDiagSalvar()}).catch(()=>{}).then(()=>{CONTANDO=false})}
 async function startNative(box,f){
+ ZOOMATUAL=ZOOM_NATIVO;   /* 6.10.4 */
  const fb=f.filter(x=>FMT_BIPAR.includes(x));CONF_LEITURA.c="";CONF_LEITURA.n=0;
  const det=new BarcodeDetector({formats:fb.length?fb:f});let stream=null;const cvRoi=document.createElement("canvas");
  const agoraMs=()=>(window.performance&&performance.now)?performance.now():Date.now();
@@ -2315,8 +2319,7 @@ async function startNative(box,f){
      CAMDIAG.detec=(CAMDIAG.detec||0)+1;if(CAMDIAG.msPrimeira==null)CAMDIAG.msPrimeira=Math.round(agoraMs()-tIni);
      ultimaConf=typeof it.confidence==="number"?it.confidence:null;
      CAMDIAG.ultCod=cod;CAMDIAG.ultFmt=String(it.format||"");CAMDIAG.naMoldura=e.dentro;
-     if(confirmarLeitura(cod)){if(CAMDIAG.msAceita==null)CAMDIAG.msAceita=Math.round(agoraMs()-tIni);contarNoQuadro(det,v)}}}).catch(()=>{}).then(()=>{rodando=false});
-   if(Date.now()-(ULTQUADRO?ULTQUADRO.quando:0)>1500)guardarQuadro(v)}}catch(e){}await new Promise(r=>setTimeout(r,40))}})();
+     if(confirmarLeitura(cod)){if(CAMDIAG.msAceita==null)CAMDIAG.msAceita=Math.round(agoraMs()-tIni);contarNoQuadro(det,v)}}}).catch(()=>{}).then(()=>{rodando=false});}}catch(e){}await new Promise(r=>setTimeout(r,40))}})();
  const mover=async(alvo)=>{
   const t=stream.getVideoTracks()[0],c=t&&t.getCapabilities&&t.getCapabilities();
   let nat=1;
@@ -2373,6 +2376,7 @@ $("camBtn").onclick=async()=>{initAudio();LEIT.origem="câmera (Bipar)";const bo
   const nf=await nativeOK();
   if(nf){try{sc=await startNative(box,nf)}catch(e){box.innerHTML="";if(e&&(e.name==="NotAllowedError"||e.name==="NotReadableError"))throw e;sc=null}}
   if(!sc){
+   ZOOMATUAL=ZOOM;   /* 6.10.4: caiu para a biblioteca: volta ao zoom dela */
    msg.textContent="Carregando leitor…";
    try{await loadLib("qr")}catch(e){throw{name:"LibFail"}}
    sc=await startLib(box)}
@@ -2408,6 +2412,8 @@ $("torchBtn").onclick=()=>torchAlternar();
 $("camW").addEventListener("click",focoPorToque);
 $("phBtn").onclick=async()=>{
  initAudio();
+ /* 6.10.4 — o quadro é copiado só agora, quando o botão é tocado (antes era copiado a cada 1,5 s com a câmera ligada) */
+ if(sc&&sc.mdoLeitor==="nativo"){try{const vv=$("cam").querySelector("video");if(vv&&vv.videoWidth)guardarQuadro(vv)}catch(e){}}
  const cv=ULTQUADRO&&(Date.now()-ULTQUADRO.quando<20000)?ULTQUADRO.cv:null;
  if(!cv){$("ph").click();return}
  $("phBtn").disabled=true;
@@ -2533,7 +2539,7 @@ if(window.MDO_RESET_FEITO){const m=$("lgCadMsg");if(m)m.textContent="Reset concl
 /* ETAPA 5 — alertas avaliados na abertura; sem repetir o mesmo aviso no mesmo dia */
 try{if(typeof alertas==="function"&&cur)alertas()}catch(e){}
 try{syncStatus()}catch(e){}
-</script><div id="mdoVer" style="text-align:center;font-size:11px;color:var(--mu);padding:10px 0 4px">MDO Estoque · versão 6.10.3 · 2026-11</div>
+</script><div id="mdoVer" style="text-align:center;font-size:11px;color:var(--mu);padding:10px 0 4px">MDO Estoque · versão 6.10.4 · 2026-11</div>
 <script>
   // Conecta o sinal em tempo real do Firebase com a sincronização do Estoque MDO
   window.addEventListener("mdo:sincronizar", () => {
