@@ -1750,7 +1750,8 @@ function drawAdm(){const b=bal(),low=PP.map((p,i)=>[p,b[i]]).filter(([p,v])=>MIN
 $("adm").onchange=e=>{if(e.target.id==="abT")sP("ab",e.target.checked)};
 $("adm").onclick=e=>{const x=e.target.closest("[data-a]");if(!x)return;
  const a=x.dataset.a,i=x.dataset.i;
- act(a,x.dataset.l!=null?x.dataset.l:(a==="cm"?i:+i))};
+ /* 6.10.8 — alerta: o valor do botão é o NOME do alerta + ligar/desligar; antes virava número (NaN) e o clique não fazia nada */
+ act(a,x.dataset.l!=null?x.dataset.l:(a==="alCfg"?(i+":"+x.dataset.v):(a==="cm"?i:+i)))};
 /* ATUALIZAÇÃO 05 — confere de novo, a cada ação, o papel gravado (não só o que está na memória da tela). Com servidor, quem autoriza é a API. */
 function adminOK(){
  if(!cur||cur.r!=="admin")return false;
@@ -1872,7 +1873,7 @@ async function act(a,i){
   audit("INVENTÁRIO",n+" ajuste(s)",desc?desc+" código(s) fora do catálogo descartado(s)":"");CNT={};sC();
   if(desc)alert(desc+" código(s) contado(s) não existem mais no catálogo e foram descartados.")}
  else if(a==="cc"){CNT={};sC()}
- else if(a==="alCfg"){alertaConfigurar(i,String(b.dataset.v)==="1");return}
+ else if(a==="alCfg"){const [ak,av1]=String(i).split(":");if(ALERTAS[ak])alertaConfigurar(ak,av1==="1");return}
  else if(a==="av"){const av=ls(avKey,[]);const v=av.filter(x=>!x.lido&&!x.resolvido)[i];if(v)v.lido=true;sAv(av);draw()}
  else if(a==="imp")return $("imp").click();
  else if(a==="bi")return $("bkI").click();
@@ -2614,7 +2615,7 @@ if(window.MDO_RESET_FEITO){const m=$("lgCadMsg");if(m)m.textContent="Reset concl
 /* ETAPA 5 — alertas avaliados na abertura; sem repetir o mesmo aviso no mesmo dia */
 try{if(typeof alertas==="function"&&cur)alertas()}catch(e){}
 try{syncStatus()}catch(e){}
-</script><div id="mdoVer" style="text-align:center;font-size:11px;color:var(--mu);padding:10px 0 4px">MDO Estoque · versão 6.10.7 · 2026-11</div>
+</script><div id="mdoVer" style="text-align:center;font-size:11px;color:var(--mu);padding:10px 0 4px">MDO Estoque · versão 6.10.8 · 2026-11</div>
 <script>
   // Conecta o sinal em tempo real do Firebase com a sincronização do Estoque MDO
   window.addEventListener("mdo:sincronizar", () => {
