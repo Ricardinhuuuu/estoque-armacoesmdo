@@ -1735,6 +1735,7 @@ function drawAdm(){const b=bal(),low=PP.map((p,i)=>[p,b[i]]).filter(([p,v])=>MIN
  const ad=$("audDet");if(ad)ad.ontoggle=()=>{AUD_ABERTO=ad.open};
  const av2=$("avsDet");if(av2)av2.ontoggle=()=>{AVS_ABERTO=av2.open};
  drawRel();drawParados();drawOperadores();drawPbi();
+ ctMostrar();
  syncStatus()}
 $("adm").onchange=e=>{if(e.target.id==="abT")sP("ab",e.target.checked)};
 $("adm").onclick=e=>{const x=e.target.closest("[data-a]");if(!x)return;
@@ -1746,6 +1747,40 @@ function adminOK(){
  const f=ls(K.u,[]).find(x=>x&&x.l===cur.l);
  if(!f||f.r!=="admin"||f.st==="desat"||f.st==="bloq"||f.st==="pend"){toast("Sem permissão para esta ação.",true);return false}
  return true}
+/* 6.9.9 — contas do servidor: a lista carrega sozinha ao abrir a aba Admin, é guardada e redesenhada a cada atualização da tela,
+   e mostra quantos administradores e operadores existem em relação aos limites (a regra do limite no servidor vem em outra etapa). */
+var CT_LISTA=null,CT_ERRO="",CT_TS=0,CT_BUSCANDO=false,CT_MAX_ADMIN=5,CT_MAX_OPER=50;
+function ctHtml(lista){
+ const us=(lista||[]).slice().sort((a,b)=>(a.r===b.r?0:(a.r==="admin"?-1:1))||String(a.n||a.l).localeCompare(String(b.n||b.l),"pt-BR"));
+ if(!us.length)return '<div class="mu">Nenhuma conta no servidor ainda.</div>';
+ const ativas=us.filter(u=>u.st!=="desat"),na=ativas.filter(u=>u.r==="admin").length,no=ativas.length-na,nd=us.length-ativas.length;
+ const r='<div class="mu" id="ctR" style="margin:8px 0">Administradores '+na+' de '+CT_MAX_ADMIN+(na>=CT_MAX_ADMIN?' (limite atingido)':'')+' · Operadores '+no+' de '+CT_MAX_OPER+(no>=CT_MAX_OPER?' (limite atingido)':'')+
+  (nd?' · '+nd+(nd>1?' desativadas fora do limite':' desativada fora do limite'):'')+'</div>';
+ return r+us.map(u=>'<div class="item"><span><b>'+esc(u.n)+'</b> <span class="mu">'+esc(u.l)+' · '+(u.r==="admin"?"Administrador":"Operador")+' · '+
+    (u.st==="pend"?"⏳ pendente":u.st==="bloq"?"🔴 bloqueado":u.st==="desat"?"⚪ desativado":"🟢 ativo")+(u.temp?" · senha provisória":"")+'</span></span><span>'+
+    (u.st==="bloq"?'<button type="button" class="btn ghost" data-a="ctDesb" data-l="'+esc(u.l)+'">Desbloquear</button>':'')+
+    (u.st==="desat"?'<button type="button" class="btn ghost" data-a="ctReat" data-l="'+esc(u.l)+'">Reativar</button>':'')+
+    (u.st==="pend"?'<button type="button" class="btn ghost" data-a="ctAprov" data-l="'+esc(u.l)+'">Aprovar</button>':'')+
+    (u.st==="ativo"?'<button type="button" class="btn ghost" data-a="ctBloq" data-l="'+esc(u.l)+'">Bloquear</button>':'')+
+    (u.st==="ativo"?'<button type="button" class="btn ghost" data-a="ctDesat" data-l="'+esc(u.l)+'">Desativar</button>':'')+
+    (u.l!==cur.l&&u.st==="ativo"?'<button type="button" class="btn ghost" data-a="ctPapel" data-l="'+esc(u.l)+'" data-p="'+(u.r==="admin"?"operador":"admin")+'">'+(u.r==="admin"?"Tornar operador":"Tornar admin")+'</button>':'')+
+    '<button type="button" class="btn ghost" data-a="ctSenha" data-l="'+esc(u.l)+'">Senha provisória</button></span></div>').join("");
+}
+function ctMostrar(forcar){
+ const alvo=$("ctL");if(!alvo)return;
+ if(CT_LISTA)alvo.innerHTML=ctHtml(CT_LISTA);
+ else if(CT_ERRO)alvo.innerHTML='<div class="mu">'+esc(CT_ERRO)+'</div>';
+ if(!cur||cur.r!=="admin"||!sessValida()||CT_BUSCANDO)return;
+ if(!forcar&&CT_TS&&Date.now()-CT_TS<15000)return;   /* vale também depois de uma falha: não fica insistindo a cada redesenho */
+ CT_BUSCANDO=true;CT_TS=Date.now();
+ apiContas("listar").then(j=>{
+  const a=$("ctL");
+  if(j&&j.ok){CT_LISTA=j.usuarios||[];CT_ERRO="";CT_TS=Date.now();if(a)a.innerHTML=ctHtml(CT_LISTA)}
+  else if(!CT_LISTA){CT_ERRO=(j&&j.erro)||"Não foi possível carregar as contas.";if(a)a.innerHTML='<div class="mu">'+esc(CT_ERRO)+'</div>'}
+ }).catch(e=>{
+  const a=$("ctL");if(!CT_LISTA){CT_ERRO=((e&&e.message)||"Sem conexão com o servidor.")+' Toque em "Carregar contas do servidor" para tentar de novo.';if(a)a.innerHTML='<div class="mu">'+esc(CT_ERRO)+'</div>'}
+ }).finally(()=>{CT_BUSCANDO=false});
+}
 async function act(a,i){
  if(a!=="av"&&!adminOK())return;
  if(a==="ctCriar"){
@@ -1767,19 +1802,7 @@ async function act(a,i){
    act("ctListar");
   }).catch(e=>toast((e&&e.message)||"Sem conexão com o servidor.",true));
   return}
- if(a==="ctListar"){apiContas("listar").then(j=>{
-   const alvo=$("ctL");if(!alvo)return;
-   if(!j.ok){alvo.innerHTML='<div class="mu">'+esc(j.erro||"Falhou")+'</div>';return}
-   alvo.innerHTML=(j.usuarios||[]).map(u=>'<div class="item"><span><b>'+esc(u.n)+'</b> <span class="mu">'+esc(u.l)+' · '+(u.r==="admin"?"Administrador":"Operador")+' · '+
-    (u.st==="pend"?"⏳ pendente":u.st==="bloq"?"🔴 bloqueado":u.st==="desat"?"⚪ desativado":"🟢 ativo")+(u.temp?" · senha provisória":"")+'</span></span><span>'+
-    (u.st==="bloq"?'<button type="button" class="btn ghost" data-a="ctDesb" data-l="'+esc(u.l)+'">Desbloquear</button>':'')+
-    (u.st==="desat"?'<button type="button" class="btn ghost" data-a="ctReat" data-l="'+esc(u.l)+'">Reativar</button>':'')+
-    (u.st==="pend"?'<button type="button" class="btn ghost" data-a="ctAprov" data-l="'+esc(u.l)+'">Aprovar</button>':'')+
-    (u.st==="ativo"?'<button type="button" class="btn ghost" data-a="ctBloq" data-l="'+esc(u.l)+'">Bloquear</button>':'')+
-    (u.st==="ativo"?'<button type="button" class="btn ghost" data-a="ctDesat" data-l="'+esc(u.l)+'">Desativar</button>':'')+
-    (u.l!==cur.l&&u.st==="ativo"?'<button type="button" class="btn ghost" data-a="ctPapel" data-l="'+esc(u.l)+'" data-p="'+(u.r==="admin"?"operador":"admin")+'">'+(u.r==="admin"?"Tornar operador":"Tornar admin")+'</button>':'')+
-    '<button type="button" class="btn ghost" data-a="ctSenha" data-l="'+esc(u.l)+'">Senha provisória</button></span></div>').join("")||'<div class="mu">Nenhuma conta no servidor ainda.</div>';
-  }).catch(e=>toast((e&&e.message)||"Sem conexão com o servidor.",true));return}
+ if(a==="ctListar"){ctMostrar(true);return}
  if(a==="ctDesb"||a==="ctReat"||a==="ctDesat"||a==="ctSenha"||a==="ctAprov"||a==="ctBloq"||a==="ctPapel"){
   const acaoMap={ctAprov:"aprovar",ctBloq:"bloquear",ctDesb:"desbloquear",ctReat:"reativar",ctDesat:"desativar",ctSenha:"senhaProvisoria",ctPapel:"mudarPapel"};
   const btnEl=document.querySelector('#adm [data-a="ctPapel"][data-l="'+CSS.escape(String(i))+'"]');
@@ -2409,7 +2432,7 @@ if(window.MDO_RESET_FEITO){const m=$("lgCadMsg");if(m)m.textContent="Reset concl
 /* ETAPA 5 — alertas avaliados na abertura; sem repetir o mesmo aviso no mesmo dia */
 try{if(typeof alertas==="function"&&cur)alertas()}catch(e){}
 try{syncStatus()}catch(e){}
-</script><div id="mdoVer" style="text-align:center;font-size:11px;color:var(--mu);padding:10px 0 4px">MDO Estoque · versão 6.9.8 · 2026-11</div>
+</script><div id="mdoVer" style="text-align:center;font-size:11px;color:var(--mu);padding:10px 0 4px">MDO Estoque · versão 6.9.9 · 2026-11</div>
 <script>
   // Conecta o sinal em tempo real do Firebase com a sincronização do Estoque MDO
   window.addEventListener("mdo:sincronizar", () => {
