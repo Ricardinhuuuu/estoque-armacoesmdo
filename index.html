@@ -121,7 +121,7 @@ nav{grid-template-columns:repeat(auto-fit,minmax(0,1fr))}.seg{grid-template-colu
 /* 6.10.0 — moldura da área de leitura no Android (mesma posição da área do iPhone: 92% da largura, 42% da altura, centralizada) */
 #mold{position:absolute;left:4%;right:4%;top:29%;height:42%;z-index:5;pointer-events:none;box-shadow:0 0 0 999px rgba(0,0,0,.48)}
 #mold i{position:absolute;background:#fff;border-radius:2px}
-#mold .h{width:30px;height:4px}#mold .v{width:4px;height:30px}
+#mold .h{width:40px;height:5px}#mold .v{width:5px;height:40px}
 @media (prefers-reduced-motion:reduce){#lz .ln{animation-duration:2.4s}}
 .item[data-c]{cursor:pointer}.pill{border:0;cursor:pointer;color:var(--tx)}.pill.n{color:var(--r)}
 @media print{
@@ -2212,8 +2212,19 @@ function focoPorToque(){
  }catch(e){}}
 /* Motor 1 (mais rápido, sem internet): leitor nativo do navegador (Android/Chrome) */
 async function nativeOK(){try{if(!("BarcodeDetector" in window))return null;const sup=await BarcodeDetector.getSupportedFormats(),f=await fmtDoAparelho();return f.includes("code_128")?f:(f.length?f:null)}catch(e){return null}}
+/* 6.10.1 — no Bipar só entram formatos que têm dígito/código de verificação (Code 128, EAN, UPC-A, QR); ITF, Code 39, Code 93, Codabar, UPC-E e Data Matrix
+   não têm proteção parecida e eram a fonte provável de leituras erradas. Se o aparelho não suportar nenhum deles, mantém a lista antiga. */
+const FMT_BIPAR=["code_128","ean_13","ean_8","upc_a","qr_code"];
+/* A2-b) só aceita o código depois de duas detecções iguais seguidas (até 0,8 s entre elas): uma leitura isolada errada é descartada */
+var CONF_LEITURA={c:"",n:0,t:0};
+function confirmarLeitura(c){
+ const agora=Date.now();
+ if(c===CONF_LEITURA.c&&agora-CONF_LEITURA.t<800)CONF_LEITURA.n++;else{CONF_LEITURA.c=c;CONF_LEITURA.n=1}
+ CONF_LEITURA.t=agora;
+ if(CONF_LEITURA.n>=2)dedupe(c)}
 async function startNative(box,f){
- const det=new BarcodeDetector({formats:f});let stream=null;
+ const fb=f.filter(x=>FMT_BIPAR.includes(x));CONF_LEITURA.c="";CONF_LEITURA.n=0;
+ const det=new BarcodeDetector({formats:fb.length?fb:f});let stream=null;
  /* 6.10.0 — tenta 1080p a 30 quadros (mais pixels nas barras finas da etiqueta); se o aparelho recusar, volta para 720p e por fim para qualquer câmera */
  const pedidos=[{facingMode:{ideal:"environment"},width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:30}},{facingMode:{ideal:"environment"},width:{ideal:1280},height:{ideal:720}}];
  for(const vd of pedidos){
@@ -2227,7 +2238,7 @@ async function startNative(box,f){
  const z=await aplicarZoom(stream,box);
  let on=true,rodando=false;
  try{const t0=stream.getVideoTracks()[0];t0&&t0.addEventListener&&t0.addEventListener("ended",()=>{if(on)camInterrompida()})}catch(e){}
- (async()=>{while(on){try{if(v.readyState>=2&&!rodando){rodando=true;det.detect(v).then(r=>{if(r&&r.length){ultimaConf=typeof r[0].confidence==="number"?r[0].confidence:null;dedupe(String(r[0].rawValue))}}).catch(()=>{}).then(()=>{rodando=false});
+ (async()=>{while(on){try{if(v.readyState>=2&&!rodando){rodando=true;det.detect(v).then(r=>{if(r&&r.length){ultimaConf=typeof r[0].confidence==="number"?r[0].confidence:null;confirmarLeitura(String(r[0].rawValue))}}).catch(()=>{}).then(()=>{rodando=false});
    if(Date.now()-(ULTQUADRO?ULTQUADRO.quando:0)>1500)guardarQuadro(v)}}catch(e){}await new Promise(r=>setTimeout(r,40))}})();
  const mover=async(alvo)=>{
   const t=stream.getVideoTracks()[0],c=t&&t.getCapabilities&&t.getCapabilities();
@@ -2445,7 +2456,7 @@ if(window.MDO_RESET_FEITO){const m=$("lgCadMsg");if(m)m.textContent="Reset concl
 /* ETAPA 5 — alertas avaliados na abertura; sem repetir o mesmo aviso no mesmo dia */
 try{if(typeof alertas==="function"&&cur)alertas()}catch(e){}
 try{syncStatus()}catch(e){}
-</script><div id="mdoVer" style="text-align:center;font-size:11px;color:var(--mu);padding:10px 0 4px">MDO Estoque · versão 6.10.0 · 2026-11</div>
+</script><div id="mdoVer" style="text-align:center;font-size:11px;color:var(--mu);padding:10px 0 4px">MDO Estoque · versão 6.10.1 · 2026-11</div>
 <script>
   // Conecta o sinal em tempo real do Firebase com a sincronização do Estoque MDO
   window.addEventListener("mdo:sincronizar", () => {
