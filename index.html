@@ -118,6 +118,10 @@ nav{grid-template-columns:repeat(auto-fit,minmax(0,1fr))}.seg{grid-template-colu
 #lz{position:absolute;left:4%;right:4%;top:29%;height:42%;z-index:6;pointer-events:none}
 #lz .ln{position:absolute;left:0;right:0;top:0;height:3px;margin-top:-1px;border-radius:3px;background:#22ff6a;box-shadow:0 0 6px 2px #22ff6a,0 0 18px 6px rgba(34,255,106,.55);animation:lzm 1.1s ease-in-out infinite alternate}
 @keyframes lzm{from{top:0}to{top:100%}}
+/* 6.10.0 — moldura da área de leitura no Android (mesma posição da área do iPhone: 92% da largura, 42% da altura, centralizada) */
+#mold{position:absolute;left:4%;right:4%;top:29%;height:42%;z-index:5;pointer-events:none;box-shadow:0 0 0 999px rgba(0,0,0,.48)}
+#mold i{position:absolute;background:#fff;border-radius:2px}
+#mold .h{width:30px;height:4px}#mold .v{width:4px;height:30px}
 @media (prefers-reduced-motion:reduce){#lz .ln{animation-duration:2.4s}}
 .item[data-c]{cursor:pointer}.pill{border:0;cursor:pointer;color:var(--tx)}.pill.n{color:var(--r)}
 @media print{
@@ -2160,6 +2164,9 @@ async function aplicarZoom(stream,box){
  else zoomAviso("Zoom "+fx(alvoPedido)+" por ampliação digital (este aparelho não expõe zoom de câmera).");
  return{nativo:zNativo,max,digital,digitalFalta,nativoAplicado}
 }
+function addMoldura(box){if(box.querySelector("#mold"))return;const m=document.createElement("div");m.id="mold";
+ m.innerHTML='<i class="h" style="left:0;top:0"></i><i class="v" style="left:0;top:0"></i><i class="h" style="right:0;top:0"></i><i class="v" style="right:0;top:0"></i><i class="h" style="left:0;bottom:0"></i><i class="v" style="left:0;bottom:0"></i><i class="h" style="right:0;bottom:0"></i><i class="v" style="right:0;bottom:0"></i>';
+ box.appendChild(m)}
 function addLaser(box){if(box.querySelector("#lz"))return;const z=document.createElement("div");z.id="lz";z.innerHTML='<div class="ln"></div>';box.appendChild(z)}
 async function focusCont(track){try{const c=track.getCapabilities&&track.getCapabilities();if(c&&c.focusMode&&c.focusMode.includes("continuous"))await track.applyConstraints({advanced:[{focusMode:"continuous"}]})}catch(e){}}
 /* ===== ATUALIZAÇÃO 02 — lanterna, tela ligada, retomada da câmera e foco por toque (só a câmera do Bipar) ===== */
@@ -2206,9 +2213,14 @@ function focoPorToque(){
 /* Motor 1 (mais rápido, sem internet): leitor nativo do navegador (Android/Chrome) */
 async function nativeOK(){try{if(!("BarcodeDetector" in window))return null;const sup=await BarcodeDetector.getSupportedFormats(),f=await fmtDoAparelho();return f.includes("code_128")?f:(f.length?f:null)}catch(e){return null}}
 async function startNative(box,f){
- const det=new BarcodeDetector({formats:f});let stream;
- try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"},width:{ideal:1280},height:{ideal:720}},audio:false})}
- catch(e){if(e&&e.name==="OverconstrainedError")stream=await navigator.mediaDevices.getUserMedia({video:true,audio:false});else throw e}
+ const det=new BarcodeDetector({formats:f});let stream=null;
+ /* 6.10.0 — tenta 1080p a 30 quadros (mais pixels nas barras finas da etiqueta); se o aparelho recusar, volta para 720p e por fim para qualquer câmera */
+ const pedidos=[{facingMode:{ideal:"environment"},width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:30}},{facingMode:{ideal:"environment"},width:{ideal:1280},height:{ideal:720}}];
+ for(const vd of pedidos){
+  try{stream=await navigator.mediaDevices.getUserMedia({video:vd,audio:false});break}
+  catch(e){if(e&&(e.name==="NotAllowedError"||e.name==="NotReadableError"||e.name==="SecurityError"))throw e}
+ }
+ if(!stream)stream=await navigator.mediaDevices.getUserMedia({video:true,audio:false});
  const v=document.createElement("video");v.setAttribute("playsinline","");v.muted=true;v.autoplay=true;v.style.cssText="width:100%;height:100%;display:block;object-fit:contain";v.srcObject=stream;box.appendChild(v);
  try{await v.play()}catch(e){}
  focusCont(stream.getVideoTracks()[0]);
@@ -2216,7 +2228,7 @@ async function startNative(box,f){
  let on=true,rodando=false;
  try{const t0=stream.getVideoTracks()[0];t0&&t0.addEventListener&&t0.addEventListener("ended",()=>{if(on)camInterrompida()})}catch(e){}
  (async()=>{while(on){try{if(v.readyState>=2&&!rodando){rodando=true;det.detect(v).then(r=>{if(r&&r.length){ultimaConf=typeof r[0].confidence==="number"?r[0].confidence:null;dedupe(String(r[0].rawValue))}}).catch(()=>{}).then(()=>{rodando=false});
-   if(Date.now()-(ULTQUADRO?ULTQUADRO.quando:0)>400)guardarQuadro(v)}}catch(e){}await new Promise(r=>setTimeout(r,40))}})();
+   if(Date.now()-(ULTQUADRO?ULTQUADRO.quando:0)>1500)guardarQuadro(v)}}catch(e){}await new Promise(r=>setTimeout(r,40))}})();
  const mover=async(alvo)=>{
   const t=stream.getVideoTracks()[0],c=t&&t.getCapabilities&&t.getCapabilities();
   let nat=1;
@@ -2276,6 +2288,7 @@ $("camBtn").onclick=async()=>{initAudio();LEIT.origem="câmera (Bipar)";const bo
    msg.textContent="Carregando leitor…";
    try{await loadLib("qr")}catch(e){throw{name:"LibFail"}}
    sc=await startLib(box)}
+  if(sc&&sc.mdoLeitor==="nativo")addMoldura(box);   /* 6.10.0: o leitor nativo (Android) não desenha a moldura que a biblioteca desenha no iPhone */
   addLaser(box);
   document.body.classList.add("camLarga","camDockOn");      /* ATUALIZAÇÃO 02: visor na página, rola junto */
   zoomBarra(true);
@@ -2432,7 +2445,7 @@ if(window.MDO_RESET_FEITO){const m=$("lgCadMsg");if(m)m.textContent="Reset concl
 /* ETAPA 5 — alertas avaliados na abertura; sem repetir o mesmo aviso no mesmo dia */
 try{if(typeof alertas==="function"&&cur)alertas()}catch(e){}
 try{syncStatus()}catch(e){}
-</script><div id="mdoVer" style="text-align:center;font-size:11px;color:var(--mu);padding:10px 0 4px">MDO Estoque · versão 6.9.9 · 2026-11</div>
+</script><div id="mdoVer" style="text-align:center;font-size:11px;color:var(--mu);padding:10px 0 4px">MDO Estoque · versão 6.10.0 · 2026-11</div>
 <script>
   // Conecta o sinal em tempo real do Firebase com a sincronização do Estoque MDO
   window.addEventListener("mdo:sincronizar", () => {
