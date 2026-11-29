@@ -4,10 +4,12 @@
  * Busca eficiente no banco, com filtro e paginação: o aplicativo nunca precisa
  * carregar o catálogo inteiro para procurar uma peça.
  *
+ * Acesso: sessão de login (X-MDO-Sessao) ou, na transição, o SYNC_TOKEN (veja _lib/sessao.js).
  * Variáveis de ambiente: POSTGRES_URL (ou DATABASE_URL) e SYNC_TOKEN, as mesmas das outras rotas.
  */
 
 const { Pool } = require("pg");
+const { autorizar } = require("./_lib/sessao.js");
 
 let pool = null;
 
@@ -34,13 +36,13 @@ module.exports = async function handler(req, res) {
 
   if (req.method !== "GET") { res.status(405).json({ ok: false, erro: "use GET" }); return; }
 
-  const segredo = process.env.SYNC_TOKEN;
-  const enviado = (req.headers && (req.headers["x-mdo-token"] || req.headers.authorization || "")).replace(/^Bearer\s+/i, "");
-  if (!segredo) { res.status(503).json({ ok: false, erro: "servidor sem SYNC_TOKEN configurado", modo: "local" }); return; }
-  if (enviado !== segredo) { res.status(401).json({ ok: false, erro: "credencial inválida" }); return; }
-
   const db = await conectar();
   if (!db) { res.status(503).json({ ok: false, erro: "banco não configurado (POSTGRES_URL)", modo: "local" }); return; }
+
+  let acesso;
+  try { acesso = await autorizar(req, db); }
+  catch (e) { res.status(500).json({ ok: false, erro: "falha ao validar o acesso: " + (e && e.message ? e.message : String(e)) }); return; }
+  if (!acesso.ok) { res.status(401).json({ ok: false, erro: acesso.erro }); return; }
 
   const q = String((req.query && req.query.q) || "").trim();
   const tamanho = Math.min(100, Math.max(1, Number((req.query && req.query.tamanho) || 20) || 20));
