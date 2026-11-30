@@ -129,6 +129,30 @@ nav{grid-template-columns:repeat(auto-fit,minmax(0,1fr))}.seg{grid-template-colu
 details.admDet>.expSum{min-height:30px}
 .abcLeg{display:flex;flex-wrap:wrap;gap:2px 10px;font-size:11px;color:var(--mu);margin-top:4px;line-height:1.4}
 .abcLeg i{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:4px;vertical-align:baseline}
+/* 6.10.12 — gráficos do Power BI (SVG, sem biblioteca): bolha de valores e animações */
+#pbi .pbiGraf{position:relative}
+#pbi .pbiSvg{width:100%;height:auto;display:block;-webkit-tap-highlight-color:transparent}
+#pbi .pbiOv{fill:transparent;cursor:pointer;outline:none}
+#pbi .pbiOv:focus-visible{stroke:var(--b2);stroke-width:1.5}
+#pbi .pbiSelR{fill:var(--bl);fill-opacity:.45;visibility:hidden;pointer-events:none}
+#pbi .pbiSelR.on{visibility:visible}
+#pbi .pbiTip{position:absolute;z-index:5;background:var(--card);color:var(--tx);border:1px solid var(--bd);border-radius:12px;box-shadow:0 6px 18px rgba(0,0,0,.28);padding:10px 12px;font-size:13px;line-height:1.35;width:max-content;max-width:min(240px,92%)}
+#pbi .pbiTip .pt{font-weight:700;overflow-wrap:anywhere;margin-bottom:2px}
+#pbi .pbiTip .ps{color:var(--mu);font-size:11px;overflow-wrap:anywhere;margin-bottom:4px}
+#pbi .pbiTip .pl{display:flex;justify-content:space-between;gap:14px}
+#pbi .pbiTip .pl span{color:var(--mu)}
+#pbi .pbiTipBtn{margin-top:8px;width:100%;border:0;border-radius:9px;background:var(--b2);color:#fff;font-weight:700;font-size:13px;padding:9px 10px;cursor:pointer}
+#pbi .pbiLeg{display:flex;flex-wrap:wrap;gap:2px 12px;font-size:11px;color:var(--mu);margin:2px 0 4px}
+#pbi .pbiLeg i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:4px}
+@keyframes pbiCresce{from{transform:scaleY(0)}to{transform:scaleY(1)}}
+@keyframes pbiBarra{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@keyframes pbiLinha{from{stroke-dasharray:1;stroke-dashoffset:1}to{stroke-dasharray:1;stroke-dashoffset:0}}
+@keyframes pbiSurge{from{opacity:0}to{opacity:1}}
+#pbi .pbiAn .pbiCol{transform-box:fill-box;transform-origin:50% 100%;animation:pbiCresce .55s ease-out both}
+#pbi .pbiAn .pbiBar{transform-box:fill-box;transform-origin:0 50%;animation:pbiBarra .55s ease-out both}
+#pbi .pbiAn .pbiLn{animation:pbiLinha .9s ease-out .15s both}
+#pbi .pbiAn .pbiPt{animation:pbiSurge .3s ease-out .8s both}
+@media(prefers-reduced-motion:reduce){#pbi .pbiAn *{animation:none!important}}
 .printOnly{display:none}
 @media print{
  @page{size:A4;margin:12mm}
@@ -147,6 +171,8 @@ details.admDet>.expSum{min-height:30px}
  #pbi svg,#pbi summary{break-inside:avoid;page-break-inside:avoid}
  #pbi summary{break-after:avoid;page-break-after:avoid}
  #pbi .item span[style*="height"]{background:#1f7bff!important}
+ #pbi .pbiAn *{animation:none!important}
+ #pbi .pbiTip,#pbi .pbiSelR,#pbi .pbiOv{display:none!important}
  .printOnly{display:block!important}
 }
 /* 6.10.11 — troca obrigatória de senha: aviso grande e legível (só aparência) */
@@ -1240,15 +1266,16 @@ function abcHTML(d){
  let barras="",pts=[];
  a.lista.forEach((p,i)=>{
   const x=L+i*bw,h=Math.max(1,p.saidas/max*ph);
-  barras+='<rect x="'+x.toFixed(2)+'" y="'+(T+ph-h).toFixed(2)+'" width="'+Math.max(0.6,bw-(n>60?0.2:1)).toFixed(2)+'" height="'+h.toFixed(2)+'" fill="'+ABC_COR[p.cls]+'" opacity=".9"/>';
+  barras+='<rect class="pbiCol" style="animation-delay:'+(i*Math.min(25,Math.floor(350/Math.max(1,n))))+'ms" x="'+x.toFixed(2)+'" y="'+(T+ph-h).toFixed(2)+'" width="'+Math.max(0.6,bw-(n>60?0.2:1)).toFixed(2)+'" height="'+h.toFixed(2)+'" fill="'+ABC_COR[p.cls]+'" opacity=".9"/>';
   pts.push((x+bw/2).toFixed(1)+","+y(p.acum).toFixed(1));
  });
  const guia=v=>'<line x1="'+L+'" x2="'+(W-R)+'" y1="'+y(v).toFixed(1)+'" y2="'+y(v).toFixed(1)+'" style="stroke:var(--mu)" stroke-width=".5" stroke-dasharray="3 3"/><text x="'+(L-3)+'" y="'+(y(v)+3).toFixed(1)+'" text-anchor="end" font-size="8" style="fill:var(--mu)">'+v+'%</text>';
- const svg='<svg viewBox="0 0 '+W+' '+H+'" style="width:100%;height:auto;display:block" role="img" aria-label="Curva ABC: '+n+' produtos com saída; A '+a.res.A.n+', B '+a.res.B.n+', C '+a.res.C.n+'">'+
-  '<line x1="'+L+'" x2="'+(W-R)+'" y1="'+(T+ph)+'" y2="'+(T+ph)+'" style="stroke:var(--bd)" stroke-width="1"/>'+
+ const svg='<div class="pbiGraf"><svg class="pbiSvg" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Curva ABC: '+n+' produtos com saída; A '+a.res.A.n+', B '+a.res.B.n+', C '+a.res.C.n+'">'+
+  pbiSelR("abc")+'<line x1="'+L+'" x2="'+(W-R)+'" y1="'+(T+ph)+'" y2="'+(T+ph)+'" style="stroke:var(--bd)" stroke-width="1"/>'+
   barras+guia(80)+guia(95)+
-  '<polyline points="'+pts.join(" ")+'" fill="none" style="stroke:var(--tx)" stroke-width="1.2" stroke-linejoin="round"/>'+
-  '<text x="'+L+'" y="'+(H-3)+'" font-size="8" style="fill:var(--mu)">1º</text><text x="'+(W-R)+'" y="'+(H-3)+'" text-anchor="end" font-size="8" style="fill:var(--mu)">'+n+'º produto</text></svg>';
+  '<path class="pbiLn" pathLength="1" d="M'+pts.join("L")+'" fill="none" style="stroke:var(--tx)" stroke-width="1.2" stroke-linejoin="round"/>'+
+  '<text x="'+L+'" y="'+(H-3)+'" font-size="8" style="fill:var(--mu)">1º</text><text x="'+(W-R)+'" y="'+(H-3)+'" text-anchor="end" font-size="8" style="fill:var(--mu)">'+n+'º produto</text>'+pbiOv("abc",L,T,pw,ph,"Curva ABC")+'</svg></div>';
+ PBI_G.abc={n,vert:true,x0:L,y0:T,w:pw,h:ph,itens:a.lista.map((p,i)=>({t:p.nome,sub:"Código "+p.codigo+" · "+(i+1)+"º do giro",l:[["Classe",p.cls],["Saídas",p.saidas+" un."],["% acumulado",p.acum.toFixed(1).replace(".",",")+"%"]],cruz:{tipo:"produto",v:p.codigo}}))};
  const pct=(x,t)=>t?Math.round(x/t*100):0;
  const resumo=["A","B","C"].map(c=>'<div class="item"><span><b>'+c+'</b><span class="mu">'+a.res[c].n+' produto(s) · '+pct(a.res[c].n,n)+'% dos produtos com saída</span></span><span class="mu">'+a.res[c].un+' un. · '+pct(a.res[c].un,a.total)+'%</span></div>').join("");
  const A=a.lista.filter(p=>p.cls==="A");
@@ -1281,7 +1308,7 @@ function admRecolher(raiz){
  try{admRecolher(raiz)}catch(e){}
 })();
 /* 6.10.10 — PDF do relatório: cabeçalho com logo, período, filtros e quem gerou; sai só o relatório (antes saíam todas as abas) */
-const APP_VERSAO="6.10.11";
+const APP_VERSAO="6.10.12";
 function pbiPDF(){
  if(!isA())return toast("Só o administrador exporta o relatório.",true);
  const d=pbiDados();
@@ -1324,8 +1351,137 @@ function pbiCSV(){
  csv("relatorio_mdo_"+new Date().toISOString().slice(0,10)+".csv",linhas);
  audit("EXPORTAÇÃO","relatório",d.movs.length+" linhas");
 }
+/* ===== 6.10.12 — gráficos do Power BI desenhados em SVG (sem biblioteca, sem internet) =====
+   Colunas e linha (por dia), barras horizontais (top 10, operador, estoque) e curva ABC; toque abre uma bolha com os valores. */
+const PBI_G={};   /* dados de cada gráfico, usados pela bolha */
+const PBI_AZ="#1f7bff",PBI_VM="#dc2626";
+let PBI_T0=0;
+function pbiNice(v){v=Math.max(1,v);const e=Math.pow(10,Math.floor(Math.log10(v))),f=v/e;return(f<=1?1:f<=2?2:f<=5?5:10)*e}
+function pbiTxt(s,n){s=String(s==null?"":s);return s.length>n?s.slice(0,n-1)+"…":s}
+function pbiDataBR(d){return String(d).split("-").reverse().join("/")}
+const pbiSinal=v=>(v>0?"+":"")+v;
+/* camada de toque: um retângulo sobre a área do gráfico + um retângulo de destaque */
+function pbiSelR(id){return '<rect class="pbiSelR" data-s="'+id+'" x="0" y="0" width="0" height="0"/>'}
+function pbiOv(id,x,y,w,h,rotulo){
+ return '<rect class="pbiOv" data-g="'+id+'" x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" tabindex="0" role="application" aria-label="'+esc(rotulo)+'. Toque ou use as setas para ver os valores."/>'}
+/* Entradas e saídas por dia: colunas lado a lado + linha do saldo acumulado */
+function pbiGDia(d){
+ const dias=d.dias;if(!dias.length)return '<div class="mu">Sem movimentação no período.</div>';
+ const n=dias.length,W=340,H=176,L=30,R=34,T=10,B=22,pw=W-L-R,ph=H-T-B,slot=pw/n;
+ const maxC=pbiNice(Math.max.apply(null,dias.map(x=>Math.max(x.entradas,x.saidas))));
+ let ac=0;const sal=dias.map(x=>{ac+=x.entradas-x.saidas;return ac});
+ const sMax=Math.max(0,Math.max.apply(null,sal)),sMin=Math.min(0,Math.min.apply(null,sal)),sR=(sMax-sMin)||1;
+ const yC=v=>T+ph-v/maxC*ph,yS=v=>T+ph-(v-sMin)/sR*ph;
+ const gx=v=>'<line x1="'+L+'" x2="'+(W-R)+'" y1="'+yC(v).toFixed(1)+'" y2="'+yC(v).toFixed(1)+'" style="stroke:var(--bd)" stroke-width=".6"'+(v?' stroke-dasharray="3 3"':'')+'/><text x="'+(L-3)+'" y="'+(yC(v)+3).toFixed(1)+'" text-anchor="end" font-size="8.5" style="fill:var(--mu)">'+v+'</text>';
+ let s='<svg class="pbiSvg" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Entradas e saídas por dia, com saldo acumulado: '+n+' dia(s)">'+pbiSelR("dia")+gx(0)+gx(maxC/2)+gx(maxC);
+ const rd=(v,y)=>'<text x="'+(W-R+3)+'" y="'+(y+3).toFixed(1)+'" font-size="8.5" style="fill:var(--mu)">'+pbiSinal(v)+'</text>';
+ s+=rd(sMax,yS(sMax));if(sMin<0){s+=rd(sMin,yS(sMin));if(sMax>0)s+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+yS(0).toFixed(1)+'" y2="'+yS(0).toFixed(1)+'" style="stroke:var(--mu)" stroke-width=".6" stroke-dasharray="1 3"/>'+rd(0,yS(0))}
+ const cw=Math.min(slot*0.38,12),atr=Math.min(25,Math.floor(350/Math.max(1,n)));
+ const passo=Math.ceil(n/7);let pts=[],dots="";
+ dias.forEach((x,i)=>{
+  const cx=L+(i+.5)*slot,dl='animation-delay:'+(i*atr)+'ms';
+  if(x.entradas>0){const h=x.entradas/maxC*ph;s+='<rect class="pbiCol" style="'+dl+'" x="'+(cx-cw-.5).toFixed(2)+'" y="'+(T+ph-h).toFixed(2)+'" width="'+cw.toFixed(2)+'" height="'+h.toFixed(2)+'" fill="'+PBI_AZ+'" rx="1"/>'}
+  if(x.saidas>0){const h=x.saidas/maxC*ph;s+='<rect class="pbiCol" style="'+dl+'" x="'+(cx+.5).toFixed(2)+'" y="'+(T+ph-h).toFixed(2)+'" width="'+cw.toFixed(2)+'" height="'+h.toFixed(2)+'" fill="'+PBI_VM+'" rx="1"/>'}
+  pts.push(cx.toFixed(1)+","+yS(sal[i]).toFixed(1));
+  if(n<=40)dots+='<circle class="pbiPt" cx="'+cx.toFixed(1)+'" cy="'+yS(sal[i]).toFixed(1)+'" r="2.2" style="fill:var(--card);stroke:var(--tx)" stroke-width="1.3"/>';
+  if(i%passo===0)s+='<text x="'+cx.toFixed(1)+'" y="'+(H-7)+'" text-anchor="middle" font-size="8.5" style="fill:var(--mu)">'+x.dia.slice(8,10)+'/'+x.dia.slice(5,7)+'</text>';
+ });
+ s+='<path class="pbiLn" pathLength="1" d="M'+pts.join("L")+'" fill="none" style="stroke:var(--tx)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>'+dots;
+ s+=pbiOv("dia",L,T,pw,ph,"Entradas e saídas por dia")+'</svg>';
+ PBI_G.dia={n,vert:true,x0:L,y0:T,w:pw,h:ph,itens:dias.map((x,i)=>({t:pbiDataBR(x.dia),l:[["Entradas",x.entradas],["Saídas",x.saidas],["Saldo do dia",pbiSinal(x.entradas-x.saidas)],["Saldo acumulado",pbiSinal(sal[i])]],cruz:{tipo:"dia",v:x.dia}}))};
+ return '<div class="pbiLeg"><span><i style="background:'+PBI_AZ+'"></i>Entradas</span><span><i style="background:'+PBI_VM+'"></i>Saídas</span><span>— linha: saldo acumulado (eixo à direita)</span></div><div class="pbiGraf">'+s+'</div>';
+}
+/* barras horizontais: nome em cima, barra embaixo, valor no fim da barra */
+function pbiGBarras(id,rows,cor,vazio){
+ if(!rows.length)return '<div class="mu">'+vazio+'</div>';
+ const n=rows.length,W=340,L=4,RV=46,rh=30,T=2,H=T+n*rh+2,pw=W-L-RV,mx=Math.max(1,Math.max.apply(null,rows.map(r=>r.v)));
+ const atr=Math.min(40,Math.floor(350/n));
+ let s='<svg class="pbiSvg" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+esc(id)+': '+n+' barra(s)">'+pbiSelR(id);
+ rows.forEach((r,i)=>{
+  const y=T+i*rh,w=r.v>0?Math.max(1.5,r.v/mx*pw):0;
+  s+='<text x="'+L+'" y="'+(y+11)+'" font-size="10" style="fill:var(--tx)">'+esc(pbiTxt(r.nome,46))+'</text>'+
+   '<rect x="'+L+'" y="'+(y+16)+'" width="'+pw+'" height="8" rx="3" style="fill:var(--bd)" fill-opacity=".55"/>'+
+   (w?'<rect class="pbiBar" style="animation-delay:'+(i*atr)+'ms;fill:'+cor+'" x="'+L+'" y="'+(y+16)+'" width="'+w.toFixed(2)+'" height="8" rx="3"/>':'')+
+   '<text x="'+(L+w+4).toFixed(1)+'" y="'+(y+23.5)+'" font-size="9.5" font-weight="700" style="fill:var(--tx)">'+esc(r.txt)+'</text>';
+ });
+ s+=pbiOv(id,0,T,W,n*rh,id)+'</svg>';
+ PBI_G[id]={n,vert:false,x0:0,y0:T,w:W,h:n*rh,itens:rows.map(r=>r.tip)};
+ return '<div class="pbiGraf">'+s+'</div>';
+}
+function pbiGTop(d){
+ const rows=d.produtos.slice(0,10).map(p=>({nome:p.nome,v:p.total,txt:String(p.total),tip:{t:p.nome,sub:"Código "+p.codigo,l:[["Movimentos",p.total],["Entradas",p.entradas],["Saídas",p.saidas],["Saldo",pbiSinal(p.entradas-p.saidas)]],cruz:{tipo:"produto",v:p.codigo}}}));
+ return pbiGBarras("top",rows,PBI_AZ,"Sem dados.");
+}
+function pbiGOper(d){
+ const rows=d.operadores.map(o=>({nome:o.nome,v:o.total,txt:String(o.total),tip:{t:o.nome,sub:"Login "+o.login,l:[["Movimentos",o.total],["Entradas",o.entradas],["Saídas",o.saidas],["Saldo",pbiSinal(o.entradas-o.saidas)]],cruz:{tipo:"operador",v:o.login}}}));
+ return pbiGBarras("operador",rows,"var(--b)","Sem dados.");
+}
+function pbiGEstoque(d,total){
+ const rows=d.grupo.slice(0,12).map(g=>{const pc=Math.round(g.qtd/total*100);return{nome:g.nome,v:Math.max(0,g.qtd),txt:g.qtd+" ("+pc+"%)",tip:{t:g.nome,l:[["Unidades em estoque",g.qtd],["Parte do estoque",pc+"%"]],cruz:null}}});
+ return pbiGBarras("estoque",rows,PBI_AZ,"Sem estoque.");
+}
+/* ---- bolha de valores ---- */
+function pbiTipFechar(raiz){raiz.querySelectorAll(".pbiTip").forEach(t=>t.remove());raiz.querySelectorAll(".pbiSelR.on").forEach(r=>r.classList.remove("on"))}
+function pbiTipAbrir(raiz,ov,i){
+ const g=PBI_G[ov.dataset.g];if(!g||!g.itens[i])return;
+ const it=g.itens[i],w=ov.closest(".pbiGraf"),svg=ov.ownerSVGElement,sel=svg.querySelector('.pbiSelR[data-s="'+ov.dataset.g+'"]');
+ pbiTipFechar(raiz);ov._i=i;
+ const un=(g.vert?g.w:g.h)/g.n;
+ if(sel){if(g.vert){sel.setAttribute("x",(g.x0+i*un).toFixed(2));sel.setAttribute("y",g.y0);sel.setAttribute("width",un.toFixed(2));sel.setAttribute("height",g.h)}
+  else{sel.setAttribute("x",g.x0);sel.setAttribute("y",(g.y0+i*un).toFixed(2));sel.setAttribute("width",g.w);sel.setAttribute("height",un.toFixed(2))}
+  sel.classList.add("on")}
+ const ativo=PBI.cruz&&it.cruz&&PBI.cruz.tipo===it.cruz.tipo&&PBI.cruz.v===it.cruz.v;
+ const tip=document.createElement("div");tip.className="pbiTip";tip.setAttribute("role","dialog");
+ tip.innerHTML='<div class="pt">'+esc(it.t)+'</div>'+(it.sub?'<div class="ps">'+esc(it.sub)+'</div>':'')+
+  it.l.map(x=>'<div class="pl"><span>'+esc(x[0])+'</span><b>'+esc(String(x[1]))+'</b></div>').join("")+
+  (it.cruz?'<button type="button" class="pbiTipBtn" data-t="'+esc(it.cruz.tipo)+'" data-v="'+esc(it.cruz.v)+'">'+(ativo?"Tirar filtro":"Filtrar por este")+'</button>':'');
+ w.appendChild(tip);
+ const r=ov.getBoundingClientRect(),wr=w.getBoundingClientRect(),tw=tip.offsetWidth,th=tip.offsetHeight;
+ let left,top;
+ if(g.vert){const cx=r.left+(i+.5)/g.n*r.width-wr.left;left=cx>wr.width/2?cx-tw-10:cx+10;top=r.top-wr.top+4}
+ else{const a=r.top+i/g.n*r.height-wr.top,b=r.top+(i+1)/g.n*r.height-wr.top;left=r.left-wr.left+r.width/2-tw/2;top=a-th-4;if(top<0)top=b+4}
+ left=Math.max(0,Math.min(left,wr.width-tw));top=Math.max(0,top);
+ tip.style.left=left.toFixed(0)+"px";tip.style.top=top.toFixed(0)+"px";
+}
+function pbiCruzar(tipo,v){PBI.cruz=(PBI.cruz&&PBI.cruz.v===v&&PBI.cruz.tipo===tipo)?null:{tipo,v};drawPbiAnim()}
+function pbiLigarToque(raiz){
+ if(raiz._pbiL)return;raiz._pbiL=1;
+ raiz.addEventListener("click",e=>{
+  const alvo=e.target;if(!alvo||!alvo.closest)return;
+  const ov=alvo.closest(".pbiOv");
+  if(ov){const g=PBI_G[ov.dataset.g];if(!g)return;const r=ov.getBoundingClientRect();
+   let i=g.vert?Math.floor((e.clientX-r.left)/r.width*g.n):Math.floor((e.clientY-r.top)/r.height*g.n);
+   i=Math.max(0,Math.min(g.n-1,i));
+   if(ov._i===i&&raiz.querySelector(".pbiTip")){pbiTipFechar(raiz);ov._i=-1}else pbiTipAbrir(raiz,ov,i);
+   return}
+  const bt=alvo.closest(".pbiTipBtn");
+  if(bt){pbiCruzar(bt.dataset.t,bt.dataset.v);return}
+  if(!alvo.closest(".pbiTip"))pbiTipFechar(raiz);
+ });
+ raiz.addEventListener("keydown",e=>{
+  const ov=e.target&&e.target.closest&&e.target.closest(".pbiOv");if(!ov)return;
+  const g=PBI_G[ov.dataset.g];if(!g)return;
+  const k=e.key,pr=(typeof ov._i==="number"&&ov._i>=0)?ov._i:-1;
+  if(k==="Escape"){pbiTipFechar(raiz);ov._i=-1;return}
+  let i=null;
+  if(k==="ArrowRight"||k==="ArrowDown")i=Math.min(g.n-1,pr+1);
+  else if(k==="ArrowLeft"||k==="ArrowUp")i=Math.max(0,pr<0?0:pr-1);
+  else if(k==="Enter"||k===" ")i=pr<0?0:pr;
+  if(i===null)return;e.preventDefault();pbiTipAbrir(raiz,ov,i);
+ });
+ /* animação ao abrir a caixa */
+ raiz.addEventListener("toggle",e=>{const dt=e.target;if(!dt||!dt.open||!dt.classList||!dt.classList.contains("admDet"))return;if(Date.now()-PBI_T0<400)return;pbiAnimar(dt)},true);
+}
+/* anima só quando a pessoa abre a caixa ou muda um filtro; redesenho por sincronização não anima */
+function pbiAnimar(raiz){
+ raiz=raiz||$("pbi");if(!raiz)return;
+ if(window.matchMedia&&matchMedia("(prefers-reduced-motion: reduce)").matches)return;
+ raiz.querySelectorAll("details.admDet[open] svg.pbiSvg, svg.pbiSvg").forEach(sv=>{if(!sv.closest("details.admDet[open]"))return;sv.classList.remove("pbiAn");void sv.getBoundingClientRect();sv.classList.add("pbiAn")});
+}
+function drawPbiAnim(){drawPbi();setTimeout(()=>pbiAnimar(),60)}
 function drawPbi(){
  const el=$("pbi");if(!el)return;
+ PBI_T0=Date.now();
  if(!isA()){el.innerHTML="";return}
  const d=pbiDados();
  const opcoes=(lista,atual)=>'<option value="">Todos</option>'+lista.map(v=>'<option value="'+esc(v)+'"'+(v===atual?" selected":"")+'>'+esc(v)+'</option>').join("");
@@ -1358,14 +1514,11 @@ function drawPbi(){
  h+='<div class="card pbiLargo"><div class="row" style="gap:6px;flex-wrap:wrap">'+
   ['produtos|'+PP.length,'unidades|'+bal().reduce((a,v)=>a+v,0),'entradas|'+d.dias.reduce((a,x)=>a+x.entradas,0),'saídas|'+d.dias.reduce((a,x)=>a+x.saidas,0),'baixo|'+d.baixo.length,'zerados|'+d.zerados.length,'pendentes|'+d.pendentes].map(x=>{
    const [rot,val]=x.split("|");return'<div style="flex:1 1 90px;border:1px solid var(--bd);border-radius:10px;padding:8px"><b style="font-size:18px">'+val+'</b><div class="mu" style="font-size:11px">'+rot+'</div></div>'}).join("")+'</div></div>';
- h+='<div class="card pbiLargo"><h3>Entradas e saídas por dia</h3>'+(d.dias.length?d.dias.map(x=>'<div class="item" data-a="pbiDia" data-v="'+x.dia+'"><span class="mu">'+x.dia.slice(5)+'</span><span style="display:flex;gap:4px;align-items:center;flex:1;margin-left:8px">'+
-  '<span style="background:#1f7bff;height:10px;border-radius:3px;width:'+Math.round(x.entradas/maxDia*100)+'%"></span>'+
-  '<span style="background:#dc2626;height:10px;border-radius:3px;width:'+Math.round(x.saidas/maxDia*100)+'%"></span></span>'+
-  '<span class="mu">'+x.entradas+' / '+x.saidas+'</span></div>').join(""):'<div class="mu">Sem movimentação no período.</div>')+'</div>';
- h+='<div class="card"><h3>Top 10 mais movimentados</h3>'+(d.produtos.slice(0,10).map(p=>'<div class="item" data-a="pbiProd" data-v="'+esc(p.codigo)+'"><span><b>'+esc(p.nome)+'</b><span class="mu">'+p.total+' mov.</span></span><span style="flex:1;margin-left:8px"><span style="display:block;background:#1f7bff;height:8px;border-radius:3px;width:'+Math.round(p.total/maxProd*100)+'%"></span></span></div>').join("")||'<div class="mu">Sem dados.</div>')+'</div>';
+ h+='<div class="card pbiLargo"><h3>Entradas e saídas por dia</h3>'+pbiGDia(d)+'</div>';
+ h+='<div class="card"><h3>Top 10 mais movimentados</h3>'+pbiGTop(d)+'</div>';
  h+=abcHTML(d);   /* 6.10.10: curva ABC por giro */
- h+='<div class="card"><h3>Por operador</h3>'+(d.operadores.map(o=>'<div class="item" data-a="pbiOp" data-v="'+esc(o.login)+'"><span><b>'+esc(o.nome)+'</b><span class="mu">'+o.total+' mov.</span></span><span style="flex:1;margin-left:8px"><span style="display:block;background:#0b2a7a;height:8px;border-radius:3px;width:'+Math.round(o.total/maxOp*100)+'%"></span></span></div>').join("")||'<div class="mu">Sem dados.</div>')+'</div>';
- h+='<div class="card"><h3>Estoque por modelo e cor</h3>'+(d.grupo.slice(0,12).map(g=>'<div class="item"><span>'+esc(g.nome)+'</span><span class="mu">'+g.qtd+' ('+Math.round(g.qtd/totalGrupo*100)+'%)</span></div>').join("")||'<div class="mu">Sem estoque.</div>')+'</div>';
+ h+='<div class="card"><h3>Por operador</h3>'+pbiGOper(d)+'</div>';
+ h+='<div class="card"><h3>Estoque por modelo e cor</h3>'+pbiGEstoque(d,totalGrupo)+'</div>';
  h+='<div class="card"><h3>⚠ Atenção</h3>'+(PBI.diasParados?'<div class="mu">inclui '+PBI.diasParados+' dia(s) sem movimentação</div>':'')+(d.zerados.length||d.baixo.length||d.parados.length?
   d.zerados.map(([p,v])=>'<div class="item"><span>'+esc(p[1])+' '+esc(p[2])+'</span><span class="pill z">zerado</span></div>').join("")+
   d.baixo.map(([p,v])=>'<div class="item"><span>'+esc(p[1])+' '+esc(p[2])+'</span><span class="pill n">'+v+' / mín. '+MIN[p[0]]+'</span></div>').join("")+
@@ -1373,22 +1526,23 @@ function drawPbi(){
   :'<div class="mu">Nenhum produto em alerta.</div>')+'</div>';
   el.innerHTML=h;
  const on=(id,fn)=>{const e=$(id);if(e)fn(e)};
- on("pbiP",e=>e.onchange=()=>{PBI.periodo=Number(e.value)||30;PBI.cruz=null;drawPbi()});
- on("pbiT",e=>e.onchange=()=>{PBI.tipo=e.value;drawPbi()});
- on("pbiO",e=>e.onchange=()=>{PBI.operador=e.value;drawPbi()});
- on("pbiM",e=>e.onchange=()=>{PBI.modelo=e.value;drawPbi()});
- on("pbiC",e=>e.onchange=()=>{PBI.cor=e.value;drawPbi()});
- on("pbiL",e=>e.onclick=()=>{PBI.periodo=30;PBI.tipo="";PBI.operador="";PBI.modelo="";PBI.cor="";PBI.cruz=null;drawPbi()});
- on("pbiS",e=>e.onchange=()=>{PBI.diasParados=Number(e.value)||0;drawPbi()});
- on("pbiA",e=>e.onclick=()=>{drawPbi();toast("Atualizado")});
+ on("pbiP",e=>e.onchange=()=>{PBI.periodo=Number(e.value)||30;PBI.cruz=null;drawPbiAnim()});
+ on("pbiT",e=>e.onchange=()=>{PBI.tipo=e.value;drawPbiAnim()});
+ on("pbiO",e=>e.onchange=()=>{PBI.operador=e.value;drawPbiAnim()});
+ on("pbiM",e=>e.onchange=()=>{PBI.modelo=e.value;drawPbiAnim()});
+ on("pbiC",e=>e.onchange=()=>{PBI.cor=e.value;drawPbiAnim()});
+ on("pbiL",e=>e.onclick=()=>{PBI.periodo=30;PBI.tipo="";PBI.operador="";PBI.modelo="";PBI.cor="";PBI.cruz=null;drawPbiAnim()});
+ on("pbiS",e=>e.onchange=()=>{PBI.diasParados=Number(e.value)||0;drawPbiAnim()});
+ on("pbiA",e=>e.onclick=()=>{drawPbiAnim();toast("Atualizado")});
  on("pbiX",e=>e.onclick=()=>pbiCSVPivo());
  on("pbiF",e=>e.onclick=()=>pbiPDF());
  el.querySelectorAll("[data-a]").forEach(b=>b.onclick=()=>{
   const tipo={pbiDia:"dia",pbiProd:"produto",pbiOp:"operador",pbiMov:"produto"}[b.dataset.a];
   if(!tipo)return;
   PBI.cruz=(PBI.cruz&&PBI.cruz.v===b.dataset.v)?null:{tipo,v:b.dataset.v};
-  drawPbi();
+  drawPbiAnim();
  });
+ pbiLigarToque(el);
 }
 /* ===== ETAPA 4 — Login, autocadastro e administração com segurança no servidor ===== */
 /* Com servidor configurado, senha, papel, bloqueio e desativação são decididos pela API da Vercel.
@@ -2715,7 +2869,7 @@ if(window.MDO_RESET_FEITO){const m=$("lgCadMsg");if(m)m.textContent="Reset concl
 /* ETAPA 5 — alertas avaliados na abertura; sem repetir o mesmo aviso no mesmo dia */
 try{if(typeof alertas==="function"&&cur)alertas()}catch(e){}
 try{syncStatus()}catch(e){}
-</script><div id="mdoVer" style="text-align:center;font-size:11px;color:var(--mu);padding:10px 0 4px">MDO Estoque · versão 6.10.11 · 2026-11</div>
+</script><div id="mdoVer" style="text-align:center;font-size:11px;color:var(--mu);padding:10px 0 4px">MDO Estoque · versão 6.10.12 · 2026-11</div>
 <script>
   // Conecta o sinal em tempo real do Firebase com a sincronização do Estoque MDO
   window.addEventListener("mdo:sincronizar", () => {
